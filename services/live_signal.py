@@ -139,6 +139,23 @@ def build_signal(symbol: str) -> dict:
                 "signal_bar_age_seconds": round(signal_age, 1), "order_status": "EXPIRED"}
 
     targets = M.structure_targets_at(df15, ctx.get("swings_15m", []), last_closed, side, entry, max_targets=3)
+    
+    # 🔥 ATR काढा आणि size_position ला पास करा 🔥
+    atr_15m = 0.0
+    if df15 is not None and len(df15) >= 14:
+        high = df15['high']
+        low = df15['low']
+        close = df15['close']
+        tr1 = high - low
+        tr2 = abs(high - close.shift(1))
+        tr3 = abs(low - close.shift(1))
+        tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
+        atr_15m = float(tr.rolling(window=14).mean().iloc[-1])
+    
+    sizing = R.size_position(symbol, action, entry, stop, 
+                              atr=atr_15m,  # <--- हे ॲड करा!
+                              structure_targets=targets,
+                              structure_limit=(targets[-1] if targets else None))
     sizing = R.size_position(symbol, action, entry, stop, structure_targets=targets,
                               structure_limit=(targets[-1] if targets else None))
     if not sizing.ok:
