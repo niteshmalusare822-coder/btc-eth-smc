@@ -16,13 +16,13 @@
 
 ## Executive Summary & Latest Pooled Metrics
 - **Total Symbols Usable:** 17
-- **Total Trades Pooled:** 8
-- **Pooled Edge (INR):** 91.2
-- **Standard Error:** 9.4
-- **Sigma (Z-Score):** 9.71
+- **Total Trades Pooled:** 9
+- **Pooled Edge (INR):** 69.6
+- **Standard Error:** 8.7
+- **Sigma (Z-Score):** 8.02
 - **Significant at 95%:** True
-- **Pooled Net PnL (INR):** -183.0
-- **Pooled Profit Factor:** 0.83
+- **Pooled Net PnL (INR):** -32.0
+- **Pooled Profit Factor:** 0.97
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
 
@@ -35,13 +35,14 @@ A relative edge is not enough for production. The strategy is **not considered p
 ## Per-Symbol Performance Table (T-1 trades only)
 | Symbol | Trades (T-1) | Win% | PF | Expectancy (INR) | Random Mean (OOS) | Edge (OOS) | Net PnL (INR) | WF Folds (OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| BTC | 1 | 100.0% | n/a | 116.0 | -491.9 | +9.9 | 116.0 | 3/4 |
-| ETH | 1 | 0.0% | 0.0 | -779.0 | -383.6 | +122.8 | -779.0 | 3/4 |
-| AVAX | 1 | 100.0% | n/a | 164.0 | -103.6 | +152.0 | 164.0 | 3/4 |
-| LINK | 1 | 0.0% | 0.0 | -178.0 | -94.8 | +78.3 | -178.0 | 3/4 |
-| ADA | 1 | 0.0% | 0.0 | -144.0 | -86.3 | +117.5 | -144.0 | 4/4 |
-| BANK | 2 | 100.0% | n/a | 264.5 | -87.7 | +158.2 | 529.0 | 4/4 |
-| DOT | 1 | 100.0% | n/a | 109.0 | -70.8 | +124.1 | 109.0 | 3/4 |
+| BTC | 1 | 100.0% | n/a | 116.0 | -480.2 | +24.3 | 116.0 | 3/4 |
+| ETH | 1 | 0.0% | 0.0 | -779.0 | -402.7 | +100.7 | -779.0 | 3/4 |
+| AVAX | 1 | 100.0% | n/a | 164.0 | -102.9 | +138.6 | 164.0 | 3/4 |
+| LINK | 1 | 0.0% | 0.0 | -178.0 | -102.7 | +64.9 | -178.0 | 3/4 |
+| DOGE | 1 | 100.0% | n/a | 151.0 | -154.4 | +14.4 | 151.0 | 3/4 |
+| ADA | 1 | 0.0% | 0.0 | -144.0 | -113.5 | +102.1 | -144.0 | 4/4 |
+| BANK | 2 | 100.0% | n/a | 264.5 | -81.0 | +144.1 | 529.0 | 4/4 |
+| DOT | 1 | 100.0% | n/a | 109.0 | -78.0 | +102.4 | 109.0 | 3/4 |
 
 ---
 *Note: This report is dynamically updated by the automated daily GitHub Action using `collect.py`.*

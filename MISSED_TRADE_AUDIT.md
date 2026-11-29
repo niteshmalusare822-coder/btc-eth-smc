@@ -6,25 +6,25 @@
 
 ```text
 A) Unique setups by final outcome (what actually happened to each setup)
-      56  NO_REACHABLE_TARGETS
-      12  ALERT
-       4  COST_GATE
+      57  NO_REACHABLE_TARGETS
+      15  ALERT
+       5  COST_GATE
        1  MISSED_ENTRY
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
-    1268  SETUP_EXPIRED
-    1237  SETUP_WRONG_WAY
-    1089  NO_REACHABLE_TARGETS
-    1019  SETUP_MITIGATED
-     221  ALERT
-      32  COST_GATE
-      20  MISSED_ENTRY
-       6  INVALIDATED
-       4  EXPIRED
+    1233  SETUP_EXPIRED
+    1170  NO_REACHABLE_TARGETS
+    1079  SETUP_WRONG_WAY
+    1054  SETUP_MITIGATED
+     283  ALERT
+      35  COST_GATE
+      29  MISSED_ENTRY
+       7  INVALIDATED
+       6  EXPIRED
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   NO_REACHABLE_TARGETS  (56)
+   NO_REACHABLE_TARGETS  (57)
       file : risk.py
       where: _rupee_targets() (about line 331), TP_R_LADDER (about line 56); structure_limit is passed from live_signal.py (~143) and backtest.py (~311)
       find : grep -n "TP_R_LADDER\|structure_limit\|def _rupee_targets" risk.py services/live_signal.py backtest.py
@@ -33,7 +33,7 @@ D) Where to look (report only, nothing here is applied automatically)
       try  : Check stop width first: a very wide OB-wick stop makes 1.5R unreachable by construction
       note : Live does not pass atr to size_position(); backtest does. Align that before comparing.
 
-   COST_GATE  (4)
+   COST_GATE  (5)
       file : backtest.py / services/live_signal.py
       where: MAX_COST_IN_R env (default 0.75)
       find : grep -n "MAX_COST_IN_R" backtest.py services/live_signal.py
@@ -115,7 +115,7 @@ DOGE
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_MITIGATED
-  (last bar of window 2026-11-28 18:25:00, 1 setups seen)
+  (last bar of window 2026-11-28 18:25:00, 6 setups seen)
 
 ADA
   4H Bias            ✅
