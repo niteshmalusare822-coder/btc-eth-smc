@@ -905,7 +905,7 @@ def decide(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     return action, s, side, level, code
 
 
- def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
+def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     p = p or PARAMS
     
     # ------------------------------------------------------------
