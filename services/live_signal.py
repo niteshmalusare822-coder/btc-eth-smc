@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import os
 
-import pandas as pd
+import pandas as pd          # 🔥 ॲड केले!
 import data as D
 import mtf_engine as M
 import risk as R
@@ -117,11 +117,14 @@ def build_signal(symbol: str) -> dict:
     i = len(df5) - 1
     last_closed = M._ts(df5["ts"]).iat[i]
     bias, trigger, quality = ctx["bias"][i], ctx["trigger"][i], bool(ctx["quality"][i])
-    action, setup, side, level, blocker = M.decide(bias, trigger, ctx["setups"], last_closed, quality=quality)
+    regime = ctx["regime"][i]  # 🔥 नवीन: regime मिळवा
+    
+    action, setup, side, level, blocker = M.decide(bias, trigger, ctx["setups"], last_closed, quality=quality, regime=regime)
     base = _base(symbol, "NO_TRADE", M.BLOCKERS.get(blocker, blocker),
                  price=float(df5["close"].iat[i]), htf_bias_4h=str(bias),
                  trigger_5m=trigger or "none", blocker=blocker, source=(meta or {}).get("source"),
-                 last_closed=str(last_closed), data_quality=meta or {}, quality_5m=quality)
+                 last_closed=str(last_closed), data_quality=meta or {}, quality_5m=quality,
+                 regime=regime)  # 🔥 नवीन: regime ॲड केला
     if action not in ("BUY", "SELL") or setup is None:
         return base
 
@@ -154,10 +157,8 @@ def build_signal(symbol: str) -> dict:
         atr_15m = float(tr.rolling(window=14).mean().iloc[-1])
     
     sizing = R.size_position(symbol, action, entry, stop, 
-                              atr=atr_15m,  # <--- हे ॲड करा!
+                              atr=atr_15m,  # 🔥 ॲड केले!
                               structure_targets=targets,
-                              structure_limit=(targets[-1] if targets else None))
-    sizing = R.size_position(symbol, action, entry, stop, structure_targets=targets,
                               structure_limit=(targets[-1] if targets else None))
     if not sizing.ok:
         return {**base, **fields, "action": "NO_TRADE", "reason": f"Sizing rejected setup: {sizing.reason}", "order_status": "NOT_TRADEABLE_SIZING"}
