@@ -111,6 +111,14 @@ PARAMS = {
     "volume_expansion_min": 1.2,   # 1.2 वरून 1.0 करा (कमी Volume चालेल)
     "close_ratio_min": 0.5,        # 0.5 वरून 0.4 करा (थोडा कमकुवत Close चालेल)
                                 
+    # ── REGIME FILTER (off by default so A/B stays possible) ────────
+    # SMC setups only pay when price actually travels. In a compressed
+    # range the zones mitigate or expire — which is what the audit
+    # reports as SETUP_MITIGATED and SETUP_EXPIRED. Turning this on
+    # must be justified out of sample, not assumed.
+    "require_trending_regime": False,   # 🔥 A/B flag; OFF by default
+    "regime_lookback": 20,              # 4H bars in the compression box
+    "regime_compression_ratio": 2.5,    # box > ratio × ATR => TRENDING
 }
 
 
@@ -201,6 +209,57 @@ def htf_bias_series(df_4h, p=None, calib_end=None):
     return pd.DataFrame({
         "ts": df["ts"].values,
         "htf_bias": bias,
+    })
+
+
+# ---------------------------------------------------------------------------
+# 4H REGIME (trending vs ranging)
+# ---------------------------------------------------------------------------
+def htf_regime_series(df_4h, p=None, calib_end=None):
+    """Per-4H-bar causal regime: TRENDING or RANGING.
+
+    RANGING: the last `regime_lookback` 4H bars fit inside a box smaller
+    than `regime_compression_ratio` × ATR. Price is coiling, not travelling.
+    SMC setups in this state mitigate or expire without paying — which is
+    exactly what the audit reports as SETUP_MITIGATED and SETUP_EXPIRED.
+
+    TRENDING: the box is larger. Price actually makes distance, which is
+    what the TP ladder assumes.
+
+    Causal: at bar i the box uses only bars [i-lookback+1 .. i]. Nothing
+    from the future is read.
+    """
+    p = p or PARAMS
+
+    df = poi.add_candle_metrics(df_4h)
+    n = len(df)
+    lookback = int(p.get("regime_lookback", 20))
+    ratio = float(p.get("regime_compression_ratio", 2.5))
+
+    regime = np.array(["RANGING"] * n, dtype=object)
+
+    hi = df["high"].to_numpy()
+    lo = df["low"].to_numpy()
+    cl = df["close"].to_numpy()
+
+    # ATR on 4H, rolling (causal)
+    prev_cl = np.roll(cl, 1)
+    prev_cl[0] = cl[0]
+    tr = np.maximum(hi - lo,
+         np.maximum(np.abs(hi - prev_cl), np.abs(lo - prev_cl)))
+    atr = pd.Series(tr).rolling(14, min_periods=5).mean().to_numpy()
+
+    for i in range(lookback, n):
+        a = atr[i]
+        if not np.isfinite(a) or a <= 0:
+            continue
+        box = hi[i - lookback + 1: i + 1].max() - lo[i - lookback + 1: i + 1].min()
+        if box > ratio * a:
+            regime[i] = "TRENDING"
+
+    return pd.DataFrame({
+        "ts": df["ts"].values,
+        "htf_regime": regime,
     })
 
 
@@ -740,22 +799,19 @@ def build_context(df_5m, df_15m, df_4h, p=None, calib_end=None):
     p = p or PARAMS
 
     bias_df = htf_bias_series(df_4h, p, calib_end)
+    regime_df = htf_regime_series(df_4h, p, calib_end)   # 🔥 नवीन
     setups, thr15 = find_setups(df_15m, p, calib_end)
     trig = trigger_series(df_5m, p, calib_end)
     quality = entry_quality_series(df_5m, p)
 
-    bias_on_5m = align_htf(
-        df_5m, bias_df, "4h", "htf_bias"
-    )
+    bias_on_5m = align_htf(df_5m, bias_df, "4h", "htf_bias")
+    regime_on_5m = align_htf(df_5m, regime_df, "4h", "htf_regime")  # 🔥 नवीन
 
-    swings_15m = poi.find_swings(
-        df_15m,
-        p["swing_left"],
-        p["swing_right"],
-    )
+    swings_15m = poi.find_swings(df_15m, p["swing_left"], p["swing_right"])
 
     return {
         "bias": bias_on_5m,
+        "regime": regime_on_5m,          # 🔥 नवीन
         "setups": setups,
         "trigger": trig,
         "quality": quality,
@@ -813,10 +869,14 @@ BLOCKERS = {
         "Forward entry is stale; price moved too far before the entry was reached",
     "FORWARD_ENTRY_NEAR_MISS":
         "Forward entry was approached/touched and then rejected; pending limit cancelled",
+
+    # 🔥 नवीन: Regime blocker
+    "MARKET_RANGING":
+        "4H range is compressed; SMC setups do not pay in this regime",
 }
 
 
-def decide(bias, trigger, setups, ts, quality=True, p=None):
+def decide(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     """Main decision uses 4H bias + 15M setup.
 
     5M trigger is INFORMATION ONLY and never blocks a valid setup.
@@ -824,6 +884,10 @@ def decide(bias, trigger, setups, ts, quality=True, p=None):
     The optional 5M quality gate is controlled by
     `require_5m_quality_gate`. It is OFF by default, so quality remains
     informational unless explicitly enabled.
+    
+    regime is optional. When `require_trending_regime` is on and the 4H
+    state is RANGING, the trade is blocked before any other gate runs.
+    
     Returns:
         (action, setup, side, level, reason)
     """
@@ -835,13 +899,31 @@ def decide(bias, trigger, setups, ts, quality=True, p=None):
         ts,
         quality,
         p,
+        regime,
     )
 
     return action, s, side, level, code
 
 
-def _evaluate(bias, trigger, setups, ts, quality=True, p=None):
+def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     p = p or PARAMS
+    
+    # ------------------------------------------------------------
+    # 0. REGIME GATE (new) — runs before everything else
+    #
+    # OFF by default. When enabled, a compressed 4H range blocks
+    # the trade outright, because the TP ladder assumes price
+    # travels and in a range it does not.
+    # ------------------------------------------------------------
+    if p.get("require_trending_regime", False) and regime == "RANGING":
+        return (
+            "NO_TRADE",
+            None,
+            None,
+            None,
+            "MARKET_RANGING",
+        )
+
     # ------------------------------------------------------------
     # 1. 4H BIAS = mandatory
     # ------------------------------------------------------------
