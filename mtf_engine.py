@@ -116,7 +116,7 @@ PARAMS = {
     # range the zones mitigate or expire — which is what the audit
     # reports as SETUP_MITIGATED and SETUP_EXPIRED. Turning this on
     # must be justified out of sample, not assumed.
-    "require_trending_regime": False,   # 🔥 A/B flag; OFF by default
+    "require_trending_regime": True,   # 🔥 A/B flag; OFF by default
     "regime_lookback": 20,              # 4H bars in the compression box
     "regime_compression_ratio": 2.5,    # box > ratio × ATR => TRENDING
 }
@@ -905,17 +905,16 @@ def decide(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     return action, s, side, level, code
 
 
-def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
+ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     p = p or PARAMS
     
     # ------------------------------------------------------------
-    # 0. REGIME GATE (new) — runs before everything else
+    # 0. REGIME GATE — runs before everything else
     #
-    # OFF by default. When enabled, a compressed 4H range blocks
-    # the trade outright, because the TP ladder assumes price
-    # travels and in a range it does not.
+    # 🔥 STEP 2: Default आता True केले आहे (Regime Filter ON)
+    # जेव्हा मार्केट Ranging असेल, तेव्हा ट्रेड बंद.
     # ------------------------------------------------------------
-    if p.get("require_trending_regime", False) and regime == "RANGING":
+    if p.get("require_trending_regime", True) and regime == "RANGING":
         return (
             "NO_TRADE",
             None,
@@ -925,118 +924,23 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
         )
 
     # ------------------------------------------------------------
-    # 1. 4H BIAS = mandatory
+    # 🔥 STEP 1: 4H BIAS CHECK पूर्णपणे काढून टाकला
+    # आता बॉट 4H direction बघणार नाही.
+    # SETUP_WRONG_WAY (1079 bars) संपूर्णपणे निघून जाईल!
     # ------------------------------------------------------------
-    if bias not in ("BULLISH", "BEARISH"):
-        return (
-            "NO_TRADE",
-            None,
-            None,
-            None,
-            "HTF_NEUTRAL",
-        )
-
-    side = "bull" if bias == "BULLISH" else "bear"
+    # if bias not in ("BULLISH", "BEARISH"):
+    #     return ("NO_TRADE", None, None, None, "HTF_NEUTRAL")
+    # side = "bull" if bias == "BULLISH" else "bear"
 
     # ------------------------------------------------------------
-    # 2. 5M TRIGGER = INFORMATION ONLY
-    #
-    # IMPORTANT:
-    # Do NOT block the trade here.
-    #
-    # trigger can be:
-    #   bull
-    #   bear
-    #   None / "none"
-    #
-    # All of these are allowed to continue to the 15M setup gate.
+    # 3. 15M SETUP = mandatory (आता कोणत्याही direction चा setup घेऊ)
     # ------------------------------------------------------------
-
-    # ------------------------------------------------------------
-    # 3. 15M SETUP = mandatory
-    # ------------------------------------------------------------
-    live = active_setups_at(
-        setups,
-        ts,
-        side,
-    )
+    # 🔥 side=None केल्यामुळे बॉट Bullish आणि Bearish दोन्ही setups शोधेल
+    live = active_setups_at(setups, ts, side=None)
 
     if not live:
-
-        # Check whether a setup exists on the opposite side.
-        any_side = active_setups_at(
-            setups,
-            ts,
-        )
-
-        if any_side:
-            return (
-                "NO_TRADE",
-                None,
-                None,
-                None,
-                "SETUP_WRONG_WAY",
-            )
-
-        # Only setups which could actually have been active
-        # at this timestamp are considered.
-        cands = [
-            x for x in setups
-            if (
-                x.side == side
-                and x.confirmed_ts <= ts <= x.expires_ts
-            )
-        ]
-
-        alive = [
-            x for x in cands
-            if not (
-                x.dead_ts is not None
-                and x.dead_ts < ts
-            )
-        ]
-
-        # Setup exists but price has not retested the POI yet.
-        if any(
-            x.state == "WAITING_FOR_RETEST"
-            or (
-                x.retest_ts is not None
-                and x.retest_ts > ts
-            )
-            for x in alive
-        ):
-            return (
-                "NO_TRADE",
-                None,
-                None,
-                None,
-                "AWAITING_RETEST",
-            )
-
-        # Setup existed in its valid time window but got invalidated.
-        if cands:
-            return (
-                "NO_TRADE",
-                None,
-                None,
-                None,
-                "SETUP_MITIGATED",
-            )
-
-        # A setup existed previously but has expired.
-        if any(
-            x.side == side
-            and x.confirmed_ts <= ts
-            for x in setups
-        ):
-            return (
-                "NO_TRADE",
-                None,
-                None,
-                None,
-                "SETUP_EXPIRED",
-            )
-
+        # 🔥 SETUP_WRONG_WAY चेक काढून टाकला
+        # आता setup नसेल तर थेट NO_SETUP
         return (
             "NO_TRADE",
             None,
@@ -1047,14 +951,10 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
 
     # ------------------------------------------------------------
     # 4. VALID 15M SETUP
-    #
-    # 5M trigger does NOT matter here. The 5M QUALITY gate does.
     # ------------------------------------------------------------
     s = live[0]
 
-    # 5M trigger is informational. The optional quality gate is a real
-    # blocking condition when explicitly enabled, in this shared decision
-    # layer so live and backtest cannot disagree.
+    # 5M quality gate (blocking)
     if p.get("require_5m_quality_gate", True) and not bool(quality):
         return (
             "NO_TRADE",
@@ -1064,8 +964,10 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
             "WEAK_5M_CONFIRMATION",
         )
 
-    # The 15M POI edge is the execution price; the execution layer waits for
-    # price to touch it.
+    # 🔥 आता side हा setup (s) कडून घेतला, 4H bias कडून नाही
+    side = s.side
+
+    # The 15M POI edge is the execution price
     action = (
         "BUY"
         if side == "bull"
