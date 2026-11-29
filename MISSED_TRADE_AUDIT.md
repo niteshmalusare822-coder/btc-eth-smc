@@ -1,30 +1,30 @@
 # Missed Trade Audit (generated with AUDIT_ENHANCEMENTS.md)
 
-**Date:** 2026-11-28 (Auto-Generated via audit_missed.py)  
-**Window:** 2026-11-28 (full IST day)  
+**Date:** 2026-11-29 (Auto-Generated via audit_missed.py)  
+**Window:** 2026-11-29 (full IST day)  
 **Symbols audited:** 17 of 17
 
 ```text
 A) Unique setups by final outcome (what actually happened to each setup)
-      57  NO_REACHABLE_TARGETS
-      15  ALERT
-       5  COST_GATE
+     127  NO_REACHABLE_TARGETS
+      30  ALERT
+      16  COST_GATE
        1  MISSED_ENTRY
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
-    1233  SETUP_EXPIRED
-    1170  NO_REACHABLE_TARGETS
-    1079  SETUP_WRONG_WAY
-    1054  SETUP_MITIGATED
-     283  ALERT
-      35  COST_GATE
-      29  MISSED_ENTRY
-       7  INVALIDATED
-       6  EXPIRED
+    1576  NO_REACHABLE_TARGETS
+    1418  SETUP_WRONG_WAY
+     778  SETUP_MITIGATED
+     553  SETUP_EXPIRED
+     362  ALERT
+     145  COST_GATE
+      37  MISSED_ENTRY
+      23  INVALIDATED
+       4  EXPIRED
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   NO_REACHABLE_TARGETS  (57)
+   NO_REACHABLE_TARGETS  (127)
       file : risk.py
       where: _rupee_targets() (about line 331), TP_R_LADDER (about line 56); structure_limit is passed from live_signal.py (~143) and backtest.py (~311)
       find : grep -n "TP_R_LADDER\|structure_limit\|def _rupee_targets" risk.py services/live_signal.py backtest.py
@@ -33,7 +33,7 @@ D) Where to look (report only, nothing here is applied automatically)
       try  : Check stop width first: a very wide OB-wick stop makes 1.5R unreachable by construction
       note : Live does not pass atr to size_position(); backtest does. Align that before comparing.
 
-   COST_GATE  (5)
+   COST_GATE  (16)
       file : backtest.py / services/live_signal.py
       where: MAX_COST_IN_R env (default 0.75)
       find : grep -n "MAX_COST_IN_R" backtest.py services/live_signal.py
@@ -55,119 +55,39 @@ BTC
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_REACHABLE_TARGETS
-  (last bar of window 2026-11-28 18:25:00, 5 setups seen)
+  (last bar of window 2026-11-29 18:25:00, 9 setups seen)
 
 ETH
   4H Bias            ✅
   15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
+  Setup Alive        ✅
+  Target Reachable   ❌
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-11-28 18:25:00, 4 setups seen)
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 7 setups seen)
 
 SOL
   4H Bias            ✅
   15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
+  Setup Alive        ✅
+  Target Reachable   ❌
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-11-28 18:25:00, 1 setups seen)
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 12 setups seen)
 
 XRP
   4H Bias            ✅
   15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
+  Setup Alive        ✅
+  Target Reachable   ❌
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-11-28 18:25:00, 3 setups seen)
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 8 setups seen)
 
 AVAX
-  4H Bias            ✅
-  15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
-  Entry Valid        -
-  Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-11-28 18:25:00, 6 setups seen)
-
-LINK
-  4H Bias            ✅
-  15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
-  Entry Valid        -
-  Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-11-28 18:25:00, 5 setups seen)
-
-DOGE
-  4H Bias            ✅
-  15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
-  Entry Valid        -
-  Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-11-28 18:25:00, 6 setups seen)
-
-ADA
-  4H Bias            ✅
-  15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
-  Entry Valid        -
-  Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-11-28 18:25:00, 3 setups seen)
-
-DEXE
-  4H Bias            ✅
-  15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
-  Entry Valid        -
-  Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-11-28 18:25:00, 8 setups seen)
-
-BANK
-  4H Bias            ✅
-  15M Setup          ✅
-  Setup Alive        ✅
-  Target Reachable   ✅
-  Entry Valid        ✅
-  Cost Gate          ✅
-  Root cause: ALERT (setup would be shown)
-  (last bar of window 2026-11-28 18:25:00, 10 setups seen)
-
-BNB
-  4H Bias            ✅
-  15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
-  Entry Valid        -
-  Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-11-28 18:25:00, 8 setups seen)
-
-SUI
-  4H Bias            ✅
-  15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
-  Entry Valid        -
-  Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-11-28 18:25:00, 6 setups seen)
-
-HBAR
   4H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
@@ -175,47 +95,127 @@ HBAR
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_WRONG_WAY
-  (last bar of window 2026-11-28 18:25:00, 0 setups seen)
+  (last bar of window 2026-11-29 18:25:00, 9 setups seen)
+
+LINK
+  4H Bias            ✅
+  15M Setup          ✅
+  Setup Alive        ✅
+  Target Reachable   ❌
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 14 setups seen)
+
+DOGE
+  4H Bias            ✅
+  15M Setup          ✅
+  Setup Alive        ✅
+  Target Reachable   ❌
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 8 setups seen)
+
+ADA
+  4H Bias            ✅
+  15M Setup          ✅
+  Setup Alive        ✅
+  Target Reachable   ❌
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 3 setups seen)
+
+DEXE
+  4H Bias            ✅
+  15M Setup          ❌
+  Setup Alive        -
+  Target Reachable   -
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: SETUP_WRONG_WAY
+  (last bar of window 2026-11-29 18:25:00, 9 setups seen)
+
+BANK
+  4H Bias            ✅
+  15M Setup          ✅
+  Setup Alive        ✅
+  Target Reachable   ❌
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 7 setups seen)
+
+BNB
+  4H Bias            ✅
+  15M Setup          ✅
+  Setup Alive        ✅
+  Target Reachable   ❌
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 16 setups seen)
+
+SUI
+  4H Bias            ✅
+  15M Setup          ✅
+  Setup Alive        ✅
+  Target Reachable   ❌
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 12 setups seen)
+
+HBAR
+  4H Bias            ✅
+  15M Setup          ✅
+  Setup Alive        ✅
+  Target Reachable   ❌
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 11 setups seen)
 
 LTC
   4H Bias            ✅
   15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
+  Setup Alive        ✅
+  Target Reachable   ❌
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-11-28 18:25:00, 4 setups seen)
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 6 setups seen)
 
 BCH
   4H Bias            ✅
   15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
+  Setup Alive        ✅
+  Target Reachable   ❌
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-11-28 18:25:00, 4 setups seen)
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 17 setups seen)
 
 DOT
   4H Bias            ✅
   15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
+  Setup Alive        ✅
+  Target Reachable   ❌
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-11-28 18:25:00, 2 setups seen)
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 12 setups seen)
 
 1000PEPE
   4H Bias            ✅
   15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
+  Setup Alive        ✅
+  Target Reachable   ❌
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-11-28 18:25:00, 3 setups seen)
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-11-29 18:25:00, 14 setups seen)
 ```
 
 > This shows WHICH gate blocked a trade, not whether the gate was wrong. A gate is only relaxed after out-of-sample evidence.
