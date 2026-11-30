@@ -138,11 +138,20 @@ function renderSetup(s) {
   const dir = bullish ? "buy" : side === "SELL" ? "sell" : "flat";
   const zoneLabel = s.zone?.has_fvg ? "OB + FVG" : "OB/FVG";
 
-  // --- NEW: Signal Time Logic ---
   const timeStr = s.signal_generated_at
     ? new Date(s.signal_generated_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST"
     : (s.last_closed ? new Date(s.last_closed).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST" : "");
-  // ------------------------------
+
+  // 🔥 TP rows generate करणे — return च्या आधी!
+  const tpRows = [s.tp1, s.tp2, s.tp3]
+    .filter(tp => tp && tp.price)
+    .map(tp => {
+      const reachable = tp.reachable !== false;
+      const cls = reachable ? "" : "dead";
+      const note = reachable ? `${tp.r_multiple || "—"}R` :
+        `<span style="color:#8b949e">${tp.note || "unreachable"}</span>`;
+      return `<tr class="${cls}"><td>${tp.level || "TP"}</td><td>${px(tp.price)}</td><td>${inr(tp.net_inr || 0)}</td><td>${note}</td></tr>`;
+    }).join("");
 
   return `<div class="sig">
     <span class="act setup ${dir}">${side} SETUP</span>
@@ -155,11 +164,13 @@ function renderSetup(s) {
     <table>
       <tr><td>Entry</td><td>${px(s.entry)}</td><td colspan="2">exact OB/FVG edge · limit</td></tr>
       ${s.sl != null ? `<tr class="sl"><td>SL</td><td>${px(s.sl)}</td><td colspan="2">planned stop</td></tr>` : ""}
+      ${tpRows}
     </table>
     <div class="why">${s.reason || "valid 15M setup; waiting for exact entry touch"}</div>
     <div class="src">${s.order_status || "PENDING_LIMIT"} · no price chasing · ${s.source || ""} · ⏱️ ${timeStr}</div>
   </div>`;
 }
+
 function renderTicket(s) {
   const dir = s.action === "BUY" ? "buy" : "sell";
   const warn = s.tradeable ? "" :
