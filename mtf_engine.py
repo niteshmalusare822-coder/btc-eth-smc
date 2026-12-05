@@ -81,7 +81,7 @@ PARAMS = {
     # to RETURN to the zone before a trade is allowed. Without this the engine
     # can enter on a bar where price is nowhere near the order block, which is
     # not what the setup describes.
-    "require_retest": False,
+    "require_retest": True,
     "retest_max_wait": 9,      # bars a POI waits to be retested before expiry
     "retest_depth": 0.0,        # 0 = touching the zone edge counts as a retest
 
@@ -106,7 +106,7 @@ PARAMS = {
     "fvg_min_size_atr": 0.0,     # optional floor on FVG height
 
     # ── 5M ENTRY QUALITY GATE (blocking, unlike trigger_series) ────────
-    "require_5m_quality_gate": False,
+    "require_5m_quality_gate": True,
     "early_poi": True,
     "volume_expansion_min": 1.2,   # 1.2 वरून 1.0 करा (कमी Volume चालेल)
     "close_ratio_min": 0.5,        # 0.5 वरून 0.4 करा (थोडा कमकुवत Close चालेल)
