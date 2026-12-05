@@ -924,23 +924,35 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
         )
 
     # ------------------------------------------------------------
-    # 🔥 STEP 1: 4H BIAS CHECK पूर्णपणे काढून टाकला
-    # आता बॉट 4H direction बघणार नाही.
-    # SETUP_WRONG_WAY (1079 bars) संपूर्णपणे निघून जाईल!
+    # 🔥 FIX: 4H BIAS PARAT AANLA - SMC cha pahila niyam
+    # 4H BEARISH asel tar fakt SELL, BULLISH asel tar fakt BUY
     # ------------------------------------------------------------
-    # if bias not in ("BULLISH", "BEARISH"):
-    #     return ("NO_TRADE", None, None, None, "HTF_NEUTRAL")
-    # side = "bull" if bias == "BULLISH" else "bear"
+    if bias not in ("BULLISH", "BEARISH"):
+        return (
+            "NO_TRADE",
+            None,
+            None,
+            None,
+            "HTF_NEUTRAL",
+        )
+    side = "bull" if bias == "BULLISH" else "bear"
 
     # ------------------------------------------------------------
-    # 3. 15M SETUP = mandatory (आता कोणत्याही direction चा setup घेऊ)
+    # 3. 15M SETUP = Fakt 4H dishecha ghe
     # ------------------------------------------------------------
-    # 🔥 side=None केल्यामुळे बॉट Bullish आणि Bearish दोन्ही setups शोधेल
-    live = active_setups_at(setups, ts, side=None)
+    live = active_setups_at(setups, ts, side=side)
 
     if not live:
-        # 🔥 SETUP_WRONG_WAY चेक काढून टाकला
-        # आता setup नसेल तर थेट NO_SETUP
+        # Dusrya dishecha setup asel tar WRONG_WAY
+        live_any = active_setups_at(setups, ts, side=None)
+        if live_any:
+            return (
+                "NO_TRADE",
+                None,
+                None,
+                None,
+                "SETUP_WRONG_WAY",
+            )
         return (
             "NO_TRADE",
             None,
@@ -964,8 +976,6 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
             "WEAK_5M_CONFIRMATION",
         )
 
-    # 🔥 आता side हा setup (s) कडून घेतला, 4H bias कडून नाही
-    side = s.side
 
     # The 15M POI edge is the execution price
     action = (
