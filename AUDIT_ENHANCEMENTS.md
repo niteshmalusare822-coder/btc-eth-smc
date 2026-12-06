@@ -1,7 +1,7 @@
 # 📅 Daily SMC MTF Audit Report (Auto-Reset at 10:00 AM IST)
 
 **Author:** Elite Quant Algorithmic Trader | SMC Specialist  
-**Date:** 2026-12-04 (Auto-Generated via collect.py)  
+**Date:** 2026-12-05 (Auto-Generated via collect.py)  
 **Objective:** Measure the production SMC_MTF rules against a matched-random null, then improve only when the improvement survives out-of-sample testing, walk-forward validation, and sensitivity checks.
 
 ## Canonical Strategy / Execution Contract
@@ -16,13 +16,13 @@
 
 ## Executive Summary & Latest Pooled Metrics
 - **Total Symbols Usable:** 17
-- **Total Trades Pooled:** 31
-- **Pooled Edge (INR):** 20.0
-- **Standard Error:** 9.9
-- **Sigma (Z-Score):** 2.02
-- **Significant at 95%:** True
-- **Pooled Net PnL (INR):** -1736.0
-- **Pooled Profit Factor:** 0.82
+- **Total Trades Pooled:** 17
+- **Pooled Edge (INR):** 8.1
+- **Standard Error:** 9.8
+- **Sigma (Z-Score):** 0.83
+- **Significant at 95%:** False
+- **Pooled Net PnL (INR):** -4169.0
+- **Pooled Profit Factor:** 0.26
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
 
@@ -35,17 +35,18 @@ A relative edge is not enough for production. The strategy is **not considered p
 ## Per-Symbol Performance Table (T-1 trades only)
 | Symbol | Trades (T-1) | Win% | PF | Expectancy (INR) | Random Mean (OOS) | Edge (OOS) | Net PnL (INR) | WF Folds (OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| BTC | 4 | 50.0% | 3.04 | 754.2 | -493.9 | +180.6 | 3017.0 | 3/4 |
-| ETH | 7 | 14.3% | 0.12 | -563.9 | -255.5 | -27.7 | -3947.0 | 3/4 |
-| SOL | 2 | 0.0% | 0.0 | -194.0 | -251.4 | +8.9 | -388.0 | 4/4 |
-| XRP | 4 | 0.0% | 0.0 | -349.8 | -103.0 | -122.1 | -1399.0 | 2/4 |
-| AVAX | 1 | 0.0% | 0.0 | -260.0 | -134.9 | +80.2 | -260.0 | 2/4 |
-| ADA | 2 | 50.0% | 1.28 | 28.0 | -91.6 | -39.1 | 56.0 | 2/4 |
-| BANK | 1 | 100.0% | n/a | 1111.0 | -163.9 | +12.9 | 1111.0 | 3/4 |
-| BNB | 7 | 14.3% | 0.75 | -48.0 | -184.5 | +37.8 | -336.0 | 4/4 |
-| HBAR | 1 | 0.0% | 0.0 | -280.0 | -147.5 | +139.3 | -280.0 | 4/4 |
-| DOT | 1 | 100.0% | n/a | 330.0 | -131.5 | +47.0 | 330.0 | 3/4 |
-| 1000PEPE | 1 | 100.0% | n/a | 360.0 | -174.5 | +111.1 | 360.0 | 2/4 |
+| BTC | 1 | 0.0% | 0.0 | -713.0 | -419.3 | +217.3 | -713.0 | 2/4 |
+| ETH | 1 | 0.0% | 0.0 | -714.0 | -236.3 | -147.9 | -714.0 | 2/4 |
+| XRP | 2 | 0.0% | 0.0 | -481.0 | -39.1 | -176.4 | -962.0 | 2/4 |
+| AVAX | 1 | 0.0% | 0.0 | -211.0 | -112.0 | -69.7 | -211.0 | 2/4 |
+| LINK | 3 | 0.0% | 0.0 | -329.7 | -143.0 | -52.5 | -989.0 | 2/4 |
+| DOGE | 1 | 0.0% | 0.0 | -157.0 | -90.2 | -90.6 | -157.0 | 2/4 |
+| DEXE | 1 | 100.0% | n/a | 792.0 | 159.1 | +105.9 | 792.0 | 3/3 |
+| SUI | 1 | 100.0% | n/a | 429.0 | -43.9 | +35.4 | 429.0 | 3/4 |
+| HBAR | 1 | 100.0% | n/a | 229.0 | -120.0 | +102.9 | 229.0 | 3/4 |
+| LTC | 2 | 0.0% | 0.0 | -331.0 | -58.1 | -6.7 | -662.0 | 3/4 |
+| BCH | 2 | 50.0% | 0.09 | -255.5 | -100.1 | +7.8 | -511.0 | 4/4 |
+| 1000PEPE | 1 | 0.0% | 0.0 | -700.0 | -290.7 | +13.7 | -700.0 | 1/4 |
 
 ---
 *Note: This report is dynamically updated by the automated daily GitHub Action using `collect.py`.*
