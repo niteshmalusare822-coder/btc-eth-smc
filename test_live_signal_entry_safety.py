@@ -1,4 +1,4 @@
-from services.live_signal import _limit_entry_status
+from services.live_signal import classify_entry_state as _limit_entry_status
 
 
 def test_sell_pending_only_while_price_is_below_limit_and_stop():
