@@ -1,4 +1,4 @@
- """
+"""
 backtest.py — correct measurement first, profit second.
 
 Three arms are always run on the SAME bars, with the SAME stops, targets, fees,
