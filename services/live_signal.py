@@ -50,12 +50,7 @@ def entry_mode_label(mode: object) -> str:
 def classify_entry_state(side: str, current: float, entry: float, stop: float,
                          touched: bool, now: datetime | None = None,
                          expires_at: datetime | None = None) -> str:
-    """Classify a proposed limit using current/closed-candle evidence.
-
-    Priority is stop invalidation, setup expiry, price already through entry,
-    historical candle touch, then a genuinely pending limit. Touch is never a
-    broker fill confirmation.
-    """
+    """Classify a proposed limit using closed-candle evidence, not broker fills."""
     if side not in ("bull", "bear"):
         raise ValueError("side must be bull or bear")
     if side == "bull":
@@ -103,11 +98,7 @@ def _setup_fields(setup, entry: float, stop: float) -> dict:
 
 
 def atr_5m(df5: pd.DataFrame, period: int = 14) -> float:
-    """BUG FIX: live sizing now uses the same 5M EWM ATR as backtest.
-
-    Previously live used a 15M simple rolling ATR while backtest used its 5M
-    EWM ATR. This changed target reachability without an execution-path flag.
-    """
+    """Return the 5M 14-period EWM ATR used by the backtest."""
     if df5 is None or len(df5) < 2:
         return 0.0
 
@@ -162,11 +153,11 @@ def build_signal(symbol: str) -> dict:
 
     targets = M.structure_targets_at(df15, ctx.get("swings_15m", []), last_closed, side, entry, max_targets=3)
 
-    # BUG FIX: live and backtest both use the 5M 14-period EWM ATR.
-    atr_5m = atr_5m(df5)
+    # BUG FIX: match backtest ATR timeframe and smoothing; avoid shadowing atr_5m().
+    atr_value_5m = atr_5m(df5)
 
     sizing = R.size_position(symbol, action, entry, stop,
-                             atr=atr_5m,
+                             atr=atr_value_5m,
                              structure_targets=targets,
                              structure_limit=(targets[-1] if targets else None))
     if not sizing.ok:
