@@ -1,4 +1,4 @@
-"""
+ """
 backtest.py — correct measurement first, profit second.
 
 Three arms are always run on the SAME bars, with the SAME stops, targets, fees,
@@ -149,15 +149,34 @@ def excursion(df, side, entry, sl, start, exit_i):
     }
 
 
-def pnl_inr(side, entry, legs, qty, usdt_inr, notional_inr, bars_held, tf_min):
-    """Gross and net rupees. Net subtracts round-trip fee, slippage and funding
-    on the whole notional. Nothing is netted off quietly."""
+def pnl_inr(side, entry, legs, qty, usdt_inr, notional_inr, bars_held, tf_min,
+            symbol=None, entry_maker=None, exit_maker=False):
+    """Return gross/net INR using the same execution-cost model as sizing.
+
+    When ``symbol`` is supplied, fee and slippage rates come from
+    ``risk.get_symbol_costs`` — the same helper used by ``size_position``.
+    ``symbol=None`` retains the legacy global-rate behaviour for external and
+    older test callers; production backtest execution always supplies symbol.
+    Funding remains a separate time-based charge.
+    """
     gross = 0.0
     for frac, px in legs:
         move = (px - entry) if side == "bull" else (entry - px)
         gross += move * qty * frac * usdt_inr
-    fees = notional_inr * R.ROUND_TRIP_FEE
-    slip = notional_inr * R.ROUND_TRIP_SLIP
+
+    if symbol is None:
+        # Backward compatibility for callers using the pre-symbol API.
+        fee_rate = R.ROUND_TRIP_FEE
+        slippage_rate = R.ROUND_TRIP_SLIP
+    else:
+        costs = R.get_symbol_costs(
+            symbol, entry_maker=entry_maker, exit_maker=exit_maker
+        )
+        fee_rate = costs["fee_rate"]
+        slippage_rate = costs["slippage_rate"]
+
+    fees = notional_inr * fee_rate
+    slip = notional_inr * slippage_rate
     funding = R.funding_cost_inr(notional_inr, bars_held, tf_min)
     return gross, gross - fees - slip - funding, fees, slip, funding
 
@@ -347,8 +366,10 @@ def _open_trade(symbol, df, sig_i, side, level, stop_level, atr, cfg, tf_min,
                                       manage=cfg.get("manage_stop", True),
                                       cost_r=s.cost_in_r)
     held = ex - fill_i
-    gross, net, fees, slip, fund = pnl_inr(side, entry, legs, s.qty, R.USDT_INR,
-                                           s.notional_inr, held, tf_min)
+    gross, net, fees, slip, fund = pnl_inr(
+        side, entry, legs, s.qty, R.USDT_INR, s.notional_inr, held, tf_min,
+        symbol=symbol,
+    )
 
     reason = {"STOP": "stop hit", "TP_ALL": "all reachable targets hit",
               "PARTIAL": "partial targets then time stop",
