@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import os
 
-import pandas as pd          # 🔥 ॲड केले!
+import pandas as pd
 import data as D
 import mtf_engine as M
 import risk as R
@@ -72,7 +72,6 @@ def classify_entry_state(side: str, current: float, entry: float, stop: float,
         if now >= expires_at:
             return "EXPIRED"
 
-    # Price that is already beyond the resting limit is not a fresh opportunity.
     if (side == "bull" and current <= entry) or (side == "bear" and current >= entry):
         return "MISSED_ENTRY"
     if touched:
@@ -103,6 +102,25 @@ def _setup_fields(setup, entry: float, stop: float) -> dict:
     }
 
 
+def atr_5m(df5: pd.DataFrame, period: int = 14) -> float:
+    """BUG FIX: live sizing now uses the same 5M EWM ATR as backtest.
+
+    Previously live used a 15M simple rolling ATR while backtest used its 5M
+    EWM ATR. This changed target reachability without an execution-path flag.
+    """
+    if df5 is None or len(df5) < 2:
+        return 0.0
+
+    h = df5["high"]
+    l = df5["low"]
+    c = df5["close"]
+    pc = c.shift(1)
+    tr = pd.concat([h - l, (h - pc).abs(), (l - pc).abs()], axis=1).max(axis=1)
+    atr = tr.ewm(alpha=1 / period, adjust=False).mean()
+    value = float(atr.iloc[-1])
+    return value if pd.notna(value) and value > 0 else 0.0
+
+
 def build_signal(symbol: str) -> dict:
     """Build a causal setup from closed candles; never claim an order fill."""
     symbol = str(symbol).upper()
@@ -117,14 +135,14 @@ def build_signal(symbol: str) -> dict:
     i = len(df5) - 1
     last_closed = M._ts(df5["ts"]).iat[i]
     bias, trigger, quality = ctx["bias"][i], ctx["trigger"][i], bool(ctx["quality"][i])
-    regime = ctx["regime"][i]  # 🔥 नवीन: regime मिळवा
-    
+    regime = ctx["regime"][i]
+
     action, setup, side, level, blocker = M.decide(bias, trigger, ctx["setups"], last_closed, quality=quality, regime=regime)
     base = _base(symbol, "NO_TRADE", M.BLOCKERS.get(blocker, blocker),
                  price=float(df5["close"].iat[i]), htf_bias_4h=str(bias),
                  trigger_5m=trigger or "none", blocker=blocker, source=(meta or {}).get("source"),
                  last_closed=str(last_closed), data_quality=meta or {}, quality_5m=quality,
-                 regime=regime)  # 🔥 नवीन: regime ॲड केला
+                 regime=regime)
     if action not in ("BUY", "SELL") or setup is None:
         return base
 
@@ -143,23 +161,14 @@ def build_signal(symbol: str) -> dict:
                 "signal_bar_age_seconds": round(signal_age, 1), "order_status": "EXPIRED"}
 
     targets = M.structure_targets_at(df15, ctx.get("swings_15m", []), last_closed, side, entry, max_targets=3)
-    
-    # 🔥 ATR काढा आणि size_position ला पास करा 🔥
-    atr_15m = 0.0
-    if df15 is not None and len(df15) >= 14:
-        high = df15['high']
-        low = df15['low']
-        close = df15['close']
-        tr1 = high - low
-        tr2 = abs(high - close.shift(1))
-        tr3 = abs(low - close.shift(1))
-        tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
-        atr_15m = float(tr.rolling(window=14).mean().iloc[-1])
-    
-    sizing = R.size_position(symbol, action, entry, stop, 
-                              atr=atr_15m,  # 🔥 ॲड केले!
-                              structure_targets=targets,
-                              structure_limit=(targets[-1] if targets else None))
+
+    # BUG FIX: live and backtest both use the 5M 14-period EWM ATR.
+    atr_5m = atr_5m(df5)
+
+    sizing = R.size_position(symbol, action, entry, stop,
+                             atr=atr_5m,
+                             structure_targets=targets,
+                             structure_limit=(targets[-1] if targets else None))
     if not sizing.ok:
         return {**base, **fields, "action": "NO_TRADE", "reason": f"Sizing rejected setup: {sizing.reason}", "order_status": "NOT_TRADEABLE_SIZING"}
     reachable = [t for t in (sizing.tps or []) if t.get("reachable")]
