@@ -147,9 +147,35 @@ SYMBOL_COST_CONFIG = {
 }
 
 def get_symbol_config(symbol: str) -> dict:
-    """कॉइनच्या नावावरून त्याची अचूक फी आणि स्लिपेज सेटिंग्स परत करते."""
-    base_symbol = symbol.split('/')[0].upper().replace("1000", "").replace("USDT", "").strip()
+    """Return the configured fee/slippage settings for a symbol."""
+    base_symbol = str(symbol or "").split('/')[0].upper().replace("1000", "").replace("USDT", "").strip()
     return SYMBOL_COST_CONFIG.get(base_symbol, SYMBOL_COST_CONFIG["DEFAULT"])
+
+
+def get_symbol_costs(symbol: str, entry_maker=None, exit_maker=False) -> dict:
+    """Return the single source of truth for a symbol's round-trip costs.
+
+    Rates are fractions of notional, not percentages. Sizing and realised
+    backtest P&L must both use this helper. The default exit is taker because
+    a protective stop is assumed to execute as taker; callers may explicitly
+    model a maker exit when they have evidence for that execution type.
+    """
+    cfg = get_symbol_config(symbol)
+    if entry_maker is None:
+        entry_maker = ENTRY_IS_MAKER
+
+    entry_fee_rate = float(cfg["maker"] if entry_maker else cfg["taker"])
+    exit_fee_rate = float(cfg["maker"] if exit_maker else cfg["taker"])
+    fee_rate = entry_fee_rate + exit_fee_rate
+    slippage_rate = float(cfg["slippage"]) * 2.0
+
+    return {
+        "entry_fee_rate": entry_fee_rate,
+        "exit_fee_rate": exit_fee_rate,
+        "fee_rate": fee_rate,
+        "slippage_rate": slippage_rate,
+        "total_rate": fee_rate + slippage_rate,
+    }
 
 
 def round_trip_fee(entry_maker=None, exit_maker=False):
@@ -249,14 +275,13 @@ def size_position(symbol, direction, entry, sl,
     sl_dist_inr = sl_dist * usdt_inr
     entry_inr = entry * usdt_inr
 
-    # ── NEW: Dynamic Symbol Costs लागू करूया ──────────────────────────────
+    # Keep the symbol config for venue minimum-notional validation; rates are
+    # read through the shared helper also used by backtest P&L.
     cfg = get_symbol_config(symbol)
-    entry_fee = cfg["maker"] if ENTRY_IS_MAKER else cfg["taker"]
-    exit_fee = cfg["taker"]
-    
-    dynamic_round_trip_fee = entry_fee + exit_fee
-    dynamic_round_trip_slip = cfg["slippage"] * 2
-    dynamic_round_trip_cost = dynamic_round_trip_fee + dynamic_round_trip_slip
+    symbol_costs = get_symbol_costs(symbol)
+    dynamic_round_trip_fee = symbol_costs["fee_rate"]
+    dynamic_round_trip_slip = symbol_costs["slippage_rate"]
+    dynamic_round_trip_cost = symbol_costs["total_rate"]
 
     cost_per_unit = entry_inr * dynamic_round_trip_cost
     denom = sl_dist_inr + cost_per_unit
@@ -310,6 +335,7 @@ def size_position(symbol, direction, entry, sl,
         atr=atr,
         structure_limit=structure_limit,
         structure_targets=structure_targets,
+        round_trip_cost=dynamic_round_trip_cost,
     )
                       
     return Sizing(
@@ -329,7 +355,8 @@ def size_position(symbol, direction, entry, sl,
 
 
 def _rupee_targets(direction, entry, qty, usdt_inr, sl_dist,
-                   atr=None, structure_limit=None, structure_targets=None):
+                   atr=None, structure_limit=None, structure_targets=None,
+                   round_trip_cost=None):
     """Build TP levels from confirmed market structure.
 
     structure_targets contains causal 15M opposing swing/liquidity levels.
@@ -349,7 +376,11 @@ def _rupee_targets(direction, entry, qty, usdt_inr, sl_dist,
         return out
 
     entry_inr = entry * usdt_inr
-    cost_inr = qty * entry_inr * ROUND_TRIP_COST
+    # Keep direct/legacy callers compatible, while size_position always passes
+    # the symbol-specific rate used to calculate its quantity and risk cap.
+    if round_trip_cost is None:
+        round_trip_cost = ROUND_TRIP_COST
+    cost_inr = qty * entry_inr * float(round_trip_cost)
 
     # ---------------------------------------------------------------
     # PRIMARY: confirmed structure / liquidity targets
