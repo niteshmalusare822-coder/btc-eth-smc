@@ -6,19 +6,17 @@
 
 ```text
 A) Unique setups by final outcome (what actually happened to each setup)
-      25  ALERT
+      33  ALERT
       21  NO_REACHABLE_TARGETS
-       7  MISSED_ENTRY
-       3  INVALIDATED
+       2  INVALIDATED
        1  COST_GATE
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
     2556  NO_SETUP
     1306  WEAK_5M_CONFIRMATION
      836  SETUP_WRONG_WAY
-      98  ALERT
+     116  ALERT
       71  NO_REACHABLE_TARGETS
-      18  MISSED_ENTRY
        8  INVALIDATED
        2  EXPIRED
        1  COST_GATE
@@ -34,13 +32,7 @@ D) Where to look (report only, nothing here is applied automatically)
       try  : Check stop width first: a very wide OB-wick stop makes 1.5R unreachable by construction
       note : Live does not pass atr to size_position(); backtest does. Align that before comparing.
 
-   MISSED_ENTRY  (7)
-      file : services/live_signal.py
-      where: classify_entry_state() (about line 49)
-      find : grep -n "def classify_entry_state" services/live_signal.py
-      try  : Not a strategy fault: price already went through the limit. Do not chase.
-
-   INVALIDATED  (3)
+   INVALIDATED  (2)
       file : services/live_signal.py
       where: classify_entry_state() (about line 49)
       find : grep -n "def classify_entry_state" services/live_signal.py
@@ -119,9 +111,9 @@ DOGE
   15M Setup          ✅
   Setup Alive        ✅
   Target Reachable   ✅
-  Entry Valid        ❌
-  Cost Gate          -
-  Root cause: MISSED_ENTRY
+  Entry Valid        ✅
+  Cost Gate          ✅
+  Root cause: ALERT (setup would be shown)
   (last bar of window 2026-12-07 18:25:00, 3 setups seen)
 
 ADA
@@ -149,9 +141,9 @@ BANK
   15M Setup          ✅
   Setup Alive        ✅
   Target Reachable   ✅
-  Entry Valid        ❌
-  Cost Gate          -
-  Root cause: MISSED_ENTRY
+  Entry Valid        ✅
+  Cost Gate          ✅
+  Root cause: ALERT (setup would be shown)
   (last bar of window 2026-12-07 18:25:00, 2 setups seen)
 
 BNB

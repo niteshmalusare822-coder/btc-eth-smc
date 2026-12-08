@@ -17,12 +17,12 @@
 ## Executive Summary & Latest Pooled Metrics
 - **Total Symbols Usable:** 17
 - **Total Trades Pooled:** 31
-- **Pooled Edge (INR):** 19.4
-- **Standard Error:** 10.4
+- **Pooled Edge (INR):** 24.7
+- **Standard Error:** 13.2
 - **Sigma (Z-Score):** 1.87
 - **Significant at 95%:** False
-- **Pooled Net PnL (INR):** -1607.0
-- **Pooled Profit Factor:** 0.72
+- **Pooled Net PnL (INR):** -1553.0
+- **Pooled Profit Factor:** 0.73
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
 
@@ -35,19 +35,19 @@ A relative edge is not enough for production. The strategy is **not considered p
 ## Per-Symbol Performance Table (T-1 trades only)
 | Symbol | Trades (T-1) | Win% | PF | Expectancy (INR) | Random Mean (OOS) | Edge (OOS) | Net PnL (INR) | WF Folds (OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| BTC | 1 | 0.0% | 0.0 | -778.0 | -303.0 | +193.8 | -778.0 | 2/4 |
-| ETH | 1 | 100.0% | n/a | 525.0 | -398.3 | +162.3 | 525.0 | 3/3 |
-| SOL | 2 | 100.0% | n/a | 276.0 | -171.9 | +189.6 | 552.0 | 4/4 |
+| BTC | 1 | 0.0% | 0.0 | -700.0 | -126.6 | +202.2 | -700.0 | 2/4 |
+| ETH | 1 | 100.0% | n/a | 605.0 | -337.9 | +162.3 | 605.0 | 3/3 |
+| SOL | 2 | 100.0% | n/a | 276.0 | -143.8 | +192.7 | 552.0 | 4/4 |
 | XRP | 4 | 50.0% | 1.55 | 76.5 | -62.2 | -70.6 | 306.0 | 1/4 |
 | AVAX | 4 | 25.0% | 0.42 | -110.5 | -121.8 | -33.8 | -442.0 | 3/4 |
-| DOGE | 3 | 66.7% | 1.23 | 17.0 | -43.6 | -81.7 | 51.0 | 1/4 |
-| ADA | 3 | 0.0% | 0.0 | -273.3 | -186.8 | +36.6 | -820.0 | 2/4 |
-| DEXE | 2 | 50.0% | 1.08 | 15.5 | -70.6 | +115.4 | 31.0 | 3/4 |
+| DOGE | 3 | 66.7% | 1.12 | 9.0 | -51.6 | -81.7 | 27.0 | 1/4 |
+| ADA | 3 | 0.0% | 0.0 | -273.3 | -151.0 | +0.8 | -820.0 | 1/4 |
+| DEXE | 2 | 50.0% | 0.88 | -24.5 | -110.6 | +115.4 | -49.0 | 3/4 |
 | BANK | 2 | 0.0% | 0.0 | -362.0 | -144.0 | -99.2 | -724.0 | 2/4 |
 | BNB | 4 | 50.0% | 1.75 | 83.2 | -99.2 | +59.6 | 333.0 | 3/4 |
-| SUI | 2 | 0.0% | 0.0 | -197.5 | -16.0 | -19.1 | -395.0 | 2/4 |
-| BCH | 1 | 0.0% | 0.0 | -427.0 | -89.7 | -59.2 | -427.0 | 3/4 |
-| DOT | 2 | 50.0% | 1.94 | 90.5 | -175.7 | +65.3 | 181.0 | 3/4 |
+| SUI | 2 | 0.0% | 0.0 | -197.5 | -12.9 | -22.2 | -395.0 | 2/4 |
+| BCH | 1 | 0.0% | 0.0 | -427.0 | -115.6 | -73.0 | -427.0 | 3/4 |
+| DOT | 2 | 50.0% | 1.94 | 90.5 | -190.6 | +38.7 | 181.0 | 3/4 |
 
 ---
 *Note: This report is dynamically updated by the automated daily GitHub Action using `collect.py`.*
