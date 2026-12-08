@@ -177,7 +177,6 @@ def build_signal(symbol: str) -> dict:
     bias, trigger, quality = ctx["bias"][i], ctx["trigger"][i], bool(ctx["quality"][i])
     regime = ctx["regime"][i]
 
-    
     action, setup, side, level, blocker = M.decide(
         bias,
         trigger,
@@ -202,8 +201,7 @@ def build_signal(symbol: str) -> dict:
         regime=regime,
     )
 
-
- # decide() एखाद्या gate मुळे NO_TRADE देऊ शकतो; तरीही सक्रिय 15M
+    # decide() एखाद्या gate मुळे NO_TRADE देऊ शकतो; तरीही सक्रिय 15M
     # candidate UIला दाखवायचा. हे फक्त माहिती दाखवते—trade allow करत नाही.
     if action not in ("BUY", "SELL") or setup is None:
         candidates = M.active_setups_at(
