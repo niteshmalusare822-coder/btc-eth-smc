@@ -50,7 +50,7 @@ def entry_mode_label(mode: object) -> str:
 def classify_entry_state(side: str, current: float, entry: float, stop: float,
                          touched: bool, now: datetime | None = None,
                          expires_at: datetime | None = None) -> str:
-    """Classify a proposed limit using closed-candle evidence, not broker fills."""
+    """Classify a proposed limit from closed-candle evidence, not broker fills."""
     if side not in ("bull", "bear"):
         raise ValueError("side must be bull or bear")
     if side == "bull":
@@ -67,11 +67,46 @@ def classify_entry_state(side: str, current: float, entry: float, stop: float,
         if now >= expires_at:
             return "EXPIRED"
 
-    if (side == "bull" and current <= entry) or (side == "bear" and current >= entry):
-        return "MISSED_ENTRY"
+    # A limit touch is an event in the setup's history. Preserve it even when
+    # price has since moved away; it is unverified, not an exchange fill.
     if touched:
         return "TOUCHED_UNVERIFIED"
+    if (side == "bull" and current <= entry) or (side == "bear" and current >= entry):
+        return "MISSED_ENTRY"
     return "PENDING_LIMIT"
+
+
+def _find_entry_touch(df: pd.DataFrame, setup, side: str, entry: float):
+    """Find the first closed 5m candle touching entry after the setup is armed.
+
+    Returns (touched, timestamp, positional_index). This records price evidence
+    only; it must never be interpreted as a broker-confirmed fill.
+    """
+    if df is None or df.empty or side not in ("bull", "bear"):
+        return False, None, None
+
+    armed_at = getattr(setup, "armed_ts", None) or getattr(setup, "confirmed_ts", None)
+    if armed_at is None:
+        return False, None, None
+    armed_at = pd.Timestamp(armed_at)
+    timestamps = pd.to_datetime(df["ts"], errors="coerce")
+    try:
+        if getattr(timestamps.dtype, "tz", None) is not None:
+            timestamps = timestamps.dt.tz_localize(None)
+        if armed_at.tzinfo is not None:
+            armed_at = armed_at.tz_localize(None)
+    except (AttributeError, TypeError):
+        pass
+
+    highs = df["high"].to_numpy(dtype=float)
+    lows = df["low"].to_numpy(dtype=float)
+    for i, stamp in enumerate(timestamps):
+        if pd.isna(stamp) or stamp < armed_at:
+            continue
+        touched = lows[i] <= entry if side == "bull" else highs[i] >= entry
+        if touched:
+            return True, stamp, i
+    return False, None, None
 
 
 def _as_utc(value) -> datetime | None:
@@ -153,7 +188,7 @@ def build_signal(symbol: str) -> dict:
 
     targets = M.structure_targets_at(df15, ctx.get("swings_15m", []), last_closed, side, entry, max_targets=3)
 
-    # BUG FIX: match backtest ATR timeframe and smoothing; avoid shadowing atr_5m().
+    # Keep live sizing on the same ATR timeframe and smoothing as the backtest.
     atr_value_5m = atr_5m(df5)
 
     sizing = R.size_position(symbol, action, entry, stop,
@@ -167,8 +202,7 @@ def build_signal(symbol: str) -> dict:
         return {**base, **fields, "action": "NO_TRADE", "blocker": "NO_REACHABLE_TARGETS",
                 "reason": "No reachable take-profit target; setup is not tradeable.", "order_status": "NOT_TRADEABLE_NO_TARGET"}
 
-    low, high = float(df5["low"].iat[i]), float(df5["high"].iat[i])
-    touched = low <= entry if side == "bull" else high >= entry
+    touched, touch_ts, touch_i = _find_entry_touch(df5, setup, side, entry)
     current = float(df5["close"].iat[i])
     state = classify_entry_state(side, current, entry, stop, touched, now=now, expires_at=expires)
     if state in ("INVALIDATED", "EXPIRED", "MISSED_ENTRY"):
@@ -179,7 +213,9 @@ def build_signal(symbol: str) -> dict:
         }
         return {**base, **fields, "action": "NO_TRADE", "blocker": state,
                 "reason": descriptions[state], "order_status": state,
-                "signal_bar_age_seconds": round(signal_age, 1)}
+                "signal_bar_age_seconds": round(signal_age, 1),
+                "entry_touched": touched, "entry_touch_ts": str(touch_ts) if touch_ts is not None else None,
+                "entry_touch_i": touch_i}
 
     if sizing.cost_in_r > MAX_COST_IN_R:
         return {**base, **fields, "action": "NO_TRADE", "blocker": "COST_GATE",
@@ -191,7 +227,9 @@ def build_signal(symbol: str) -> dict:
             "reason": ("Entry touched on a closed 5m candle; exchange fill is unverified. Do not treat as a fresh entry."
                        if state == "TOUCHED_UNVERIFIED" else
                        "Valid setup; scanner does not place orders. This is a setup alert, not an approved trade."),
-            "order_status": state, "signal_bar_age_seconds": round(signal_age, 1),
+            "order_status": state, "entry_touched": touched,
+            "entry_touch_ts": str(touch_ts) if touch_ts is not None else None,
+            "entry_touch_i": touch_i, "signal_bar_age_seconds": round(signal_age, 1),
             "tp1": tps[0], "tp2": tps[1], "tp3": tps[2],
             "position_size_qty": float(sizing.qty), "notional_inr": float(sizing.notional_inr),
             "margin_inr": float(sizing.margin_inr), "leverage_used": float(sizing.leverage_used),
