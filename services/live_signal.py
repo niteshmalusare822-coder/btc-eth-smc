@@ -121,12 +121,26 @@ def _as_utc(value) -> datetime | None:
 
 def _setup_fields(setup, entry: float, stop: float) -> dict:
     mode = getattr(setup, "entry_mode", "50")
+    side = getattr(setup, "side", None)
+    poi_quality = getattr(setup, "poi_quality", None)
+
     return {
-        "entry": entry, "sl": stop, "setup_15m": True,
-        "entry_mode": mode, "entry_label": entry_mode_label(mode),
-        "zone": {"has_fvg": bool(setup.has_fvg), "entry_mode": mode,
-                 "entry_label": entry_mode_label(mode),
-                 "top": float(setup.zone_top), "bottom": float(setup.zone_bottom)},
+        "entry": float(entry),
+        "sl": float(stop),
+        "setup_15m": True,
+        "setup_side": side,
+        "setup_15m_side": side,
+        "poi_quality": poi_quality,
+        "entry_mode": mode,
+        "entry_label": entry_mode_label(mode),
+        "zone": {
+            "has_fvg": bool(getattr(setup, "has_fvg", False)),
+            "poi_quality": poi_quality,
+            "entry_mode": mode,
+            "entry_label": entry_mode_label(mode),
+            "top": float(setup.zone_top),
+            "bottom": float(setup.zone_bottom),
+        },
         "setup_confirmed_ts": str(setup.confirmed_ts),
         "setup_expires_ts": str(setup.expires_ts),
     }
@@ -163,14 +177,70 @@ def build_signal(symbol: str) -> dict:
     bias, trigger, quality = ctx["bias"][i], ctx["trigger"][i], bool(ctx["quality"][i])
     regime = ctx["regime"][i]
 
-    action, setup, side, level, blocker = M.decide(bias, trigger, ctx["setups"], last_closed, quality=quality, regime=regime)
-    base = _base(symbol, "NO_TRADE", M.BLOCKERS.get(blocker, blocker),
-                 price=float(df5["close"].iat[i]), htf_bias_4h=str(bias),
-                 trigger_5m=trigger or "none", blocker=blocker, source=(meta or {}).get("source"),
-                 last_closed=str(last_closed), data_quality=meta or {}, quality_5m=quality,
-                 regime=regime)
-    if action not in ("BUY", "SELL") or setup is None:
+    action, setup, side, level, blocker = M.decide(
+    bias,
+    trigger,
+    ctx["setups"],
+    last_closed,
+    quality=quality,
+    regime=regime,
+)
+
+base = _base(
+    symbol,
+    "NO_TRADE",
+    M.BLOCKERS.get(blocker, blocker),
+    price=float(df5["close"].iat[i]),
+    htf_bias_4h=str(bias),
+    trigger_5m=trigger or "none",
+    blocker=blocker,
+    source=(meta or {}).get("source"),
+    last_closed=str(last_closed),
+    data_quality=meta or {},
+    quality_5m=quality,
+    regime=regime,
+)
+
+# decide() एखाद्या gate मुळे NO_TRADE देऊ शकतो; तरीही सक्रिय 15M
+# candidate UIला दाखवायचा. हे फक्त माहिती दाखवते—trade allow करत नाही.
+if action not in ("BUY", "SELL") or setup is None:
+    candidates = M.active_setups_at(
+        ctx["setups"],
+        last_closed,
+        side=None,
+    )
+
+    wanted_side = (
+        "bull" if bias == "BULLISH"
+        else "bear" if bias == "BEARISH"
+        else None
+    )
+
+    # शक्य असल्यास 4H biasशी जुळणारा setup घ्या; अन्यथा latest active POI.
+    matching = [
+        candidate for candidate in candidates
+        if wanted_side and candidate.side == wanted_side
+    ]
+    candidate = matching[0] if matching else (
+        candidates[0] if candidates else None
+    )
+
+    if candidate is None:
         return base
+
+    candidate_fields = _setup_fields(
+        candidate,
+        candidate.entry_level,
+        candidate.stop_level,
+    )
+
+    return {
+        **base,
+        **candidate_fields,
+        "action": "NO_TRADE",
+        "setup_blocked": True,
+        "reason": M.BLOCKERS.get(blocker, blocker),
+    }
 
     entry, stop = float(level), float(setup.stop_level)
     fields = _setup_fields(setup, entry, stop)
