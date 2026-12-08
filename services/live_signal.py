@@ -1,4 +1,4 @@
-"""Live, closed-candle SMC setup alerts using the shared MTF strategy engine.
+ """Live, closed-candle SMC setup alerts using the shared MTF strategy engine.
 
 This scanner never submits orders and cannot verify an exchange fill. A candle
 wick touching a planned limit is reported as an unverified event, never as an
@@ -177,70 +177,72 @@ def build_signal(symbol: str) -> dict:
     bias, trigger, quality = ctx["bias"][i], ctx["trigger"][i], bool(ctx["quality"][i])
     regime = ctx["regime"][i]
 
+    
     action, setup, side, level, blocker = M.decide(
-    bias,
-    trigger,
-    ctx["setups"],
-    last_closed,
-    quality=quality,
-    regime=regime,
-)
-
-base = _base(
-    symbol,
-    "NO_TRADE",
-    M.BLOCKERS.get(blocker, blocker),
-    price=float(df5["close"].iat[i]),
-    htf_bias_4h=str(bias),
-    trigger_5m=trigger or "none",
-    blocker=blocker,
-    source=(meta or {}).get("source"),
-    last_closed=str(last_closed),
-    data_quality=meta or {},
-    quality_5m=quality,
-    regime=regime,
-)
-
-# decide() एखाद्या gate मुळे NO_TRADE देऊ शकतो; तरीही सक्रिय 15M
-# candidate UIला दाखवायचा. हे फक्त माहिती दाखवते—trade allow करत नाही.
-if action not in ("BUY", "SELL") or setup is None:
-    candidates = M.active_setups_at(
+        bias,
+        trigger,
         ctx["setups"],
         last_closed,
-        side=None,
+        quality=quality,
+        regime=regime,
     )
 
-    wanted_side = (
-        "bull" if bias == "BULLISH"
-        else "bear" if bias == "BEARISH"
-        else None
+    base = _base(
+        symbol,
+        "NO_TRADE",
+        M.BLOCKERS.get(blocker, blocker),
+        price=float(df5["close"].iat[i]),
+        htf_bias_4h=str(bias),
+        trigger_5m=trigger or "none",
+        blocker=blocker,
+        source=(meta or {}).get("source"),
+        last_closed=str(last_closed),
+        data_quality=meta or {},
+        quality_5m=quality,
+        regime=regime,
     )
 
-    # शक्य असल्यास 4H biasशी जुळणारा setup घ्या; अन्यथा latest active POI.
-    matching = [
-        candidate for candidate in candidates
-        if wanted_side and candidate.side == wanted_side
-    ]
-    candidate = matching[0] if matching else (
-        candidates[0] if candidates else None
-    )
 
-    if candidate is None:
-        return base
+ # decide() एखाद्या gate मुळे NO_TRADE देऊ शकतो; तरीही सक्रिय 15M
+    # candidate UIला दाखवायचा. हे फक्त माहिती दाखवते—trade allow करत नाही.
+    if action not in ("BUY", "SELL") or setup is None:
+        candidates = M.active_setups_at(
+            ctx["setups"],
+            last_closed,
+            side=None,
+        )
 
-    candidate_fields = _setup_fields(
-        candidate,
-        candidate.entry_level,
-        candidate.stop_level,
-    )
+        wanted_side = (
+            "bull" if bias == "BULLISH"
+            else "bear" if bias == "BEARISH"
+            else None
+        )
 
-    return {
-        **base,
-        **candidate_fields,
-        "action": "NO_TRADE",
-        "setup_blocked": True,
-        "reason": M.BLOCKERS.get(blocker, blocker),
-    }
+        # शक्य असल्यास 4H biasशी जुळणारा setup घ्या; अन्यथा latest active POI.
+        matching = [
+            candidate for candidate in candidates
+            if wanted_side and candidate.side == wanted_side
+        ]
+        candidate = matching[0] if matching else (
+            candidates[0] if candidates else None
+        )
+
+        if candidate is None:
+            return base
+
+        candidate_fields = _setup_fields(
+            candidate,
+            candidate.entry_level,
+            candidate.stop_level,
+        )
+
+        return {
+            **base,
+            **candidate_fields,
+            "action": "NO_TRADE",
+            "setup_blocked": True,
+            "reason": M.BLOCKERS.get(blocker, blocker),
+        }
 
     entry, stop = float(level), float(setup.stop_level)
     fields = _setup_fields(setup, entry, stop)
