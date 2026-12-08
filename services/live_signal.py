@@ -1,4 +1,4 @@
- """Live, closed-candle SMC setup alerts using the shared MTF strategy engine.
+"""Live, closed-candle SMC setup alerts using the shared MTF strategy engine.
 
 This scanner never submits orders and cannot verify an exchange fill. A candle
 wick touching a planned limit is reported as an unverified event, never as an
@@ -161,6 +161,26 @@ def atr_5m(df5: pd.DataFrame, period: int = 14) -> float:
     return value if pd.notna(value) and value > 0 else 0.0
 
 
+def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str) -> dict:
+    """Expose an active 15M setup for display without allowing a blocked trade."""
+    candidates = M.active_setups_at(setups, ts, side=None)
+    wanted_side = "bull" if bias == "BULLISH" else "bear" if bias == "BEARISH" else None
+    matching = [candidate for candidate in candidates if candidate.side == wanted_side]
+    candidate = matching[0] if matching else (candidates[0] if candidates else None)
+    if candidate is None:
+        return base
+
+    fields = _setup_fields(candidate, candidate.entry_level, candidate.stop_level)
+    return {
+        **base,
+        **fields,
+        "action": "NO_TRADE",
+        "setup_blocked": True,
+        "blocker": blocker,
+        "reason": M.BLOCKERS.get(blocker, blocker),
+    }
+
+
 def build_signal(symbol: str) -> dict:
     """Build a causal setup from closed candles; never claim an order fill."""
     symbol = str(symbol).upper()
@@ -178,14 +198,8 @@ def build_signal(symbol: str) -> dict:
     regime = ctx["regime"][i]
 
     action, setup, side, level, blocker = M.decide(
-        bias,
-        trigger,
-        ctx["setups"],
-        last_closed,
-        quality=quality,
-        regime=regime,
+        bias, trigger, ctx["setups"], last_closed, quality=quality, regime=regime
     )
-
     base = _base(
         symbol,
         "NO_TRADE",
@@ -201,46 +215,10 @@ def build_signal(symbol: str) -> dict:
         regime=regime,
     )
 
-    # decide() एखाद्या gate मुळे NO_TRADE देऊ शकतो; तरीही सक्रिय 15M
-    # candidate UIला दाखवायचा. हे फक्त माहिती दाखवते—trade allow करत नाही.
+    # A gate may block the trade, but still return active POI metadata for UI.
+    # This is display-only; action remains NO_TRADE and no order is submitted.
     if action not in ("BUY", "SELL") or setup is None:
-        candidates = M.active_setups_at(
-            ctx["setups"],
-            last_closed,
-            side=None,
-        )
-
-        wanted_side = (
-            "bull" if bias == "BULLISH"
-            else "bear" if bias == "BEARISH"
-            else None
-        )
-
-        # शक्य असल्यास 4H biasशी जुळणारा setup घ्या; अन्यथा latest active POI.
-        matching = [
-            candidate for candidate in candidates
-            if wanted_side and candidate.side == wanted_side
-        ]
-        candidate = matching[0] if matching else (
-            candidates[0] if candidates else None
-        )
-
-        if candidate is None:
-            return base
-
-        candidate_fields = _setup_fields(
-            candidate,
-            candidate.entry_level,
-            candidate.stop_level,
-        )
-
-        return {
-            **base,
-            **candidate_fields,
-            "action": "NO_TRADE",
-            "setup_blocked": True,
-            "reason": M.BLOCKERS.get(blocker, blocker),
-        }
+        return _blocked_setup_payload(base, ctx["setups"], last_closed, bias, blocker)
 
     entry, stop = float(level), float(setup.stop_level)
     fields = _setup_fields(setup, entry, stop)
@@ -257,12 +235,8 @@ def build_signal(symbol: str) -> dict:
                 "signal_bar_age_seconds": round(signal_age, 1), "order_status": "EXPIRED"}
 
     targets = M.structure_targets_at(df15, ctx.get("swings_15m", []), last_closed, side, entry, max_targets=3)
-
-    # Keep live sizing on the same ATR timeframe and smoothing as the backtest.
-    atr_value_5m = atr_5m(df5)
-
     sizing = R.size_position(symbol, action, entry, stop,
-                             atr=atr_value_5m,
+                             atr=atr_5m(df5),
                              structure_targets=targets,
                              structure_limit=(targets[-1] if targets else None))
     if not sizing.ok:
