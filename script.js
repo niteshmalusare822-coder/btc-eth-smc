@@ -6,20 +6,12 @@
  *
  * Styles are injected from here, so style.css does not need touching either.
  *
- * NOTE on the timeframe dropdown: the engine is now fixed multi-timeframe
- * (4H bias, 15M setup, 5M entry). A single-timeframe selector no longer means
- * anything, so it is disabled on load rather than silently ignored.
- *
- * NOTE on live price: /api/live-prices is polled separately and fast (every
- * 3s). It only patches the price line already rendered by loadSignals — it
- * never touches entry/SL/TP/structure, which stay driven by the 30s signal
- * poll so the strategy still decides only on closed candles.
+ * The strategy uses 4H bias, 15M setup, and 5M entry quality. A setup card
+ * reports the actual 15M setup side separately from the 4H directional bias.
  */
 
 const API = "https://btc-eth-smc.onrender.com";
 const SYMBOLS = ["BTC", "ETH", "SOL", "XRP", "AVAX", "LINK", "DOGE", "ADA", "DEXE", "BANK", "BNB", "SUI", "HBAR", "LTC", "BCH", "DOT", "1000PEPE"];
-// Browser polling is lightweight because the API caches each signal. Do not
-// start a second request while a free Render instance is still answering.
 const REFRESH_MS = 30000;
 const SENTIMENT_REFRESH_MS = 300000;
 const PRICE_REFRESH_MS = 3000;
@@ -89,12 +81,21 @@ function chip(label, value, on) {
   return `<span class="chip ${on ? "on" : ""}">${label} ${value}</span>`;
 }
 
-/* A NO_TRADE renders with its reason attached. Which timeframe disagreed is
-   the useful part — a blank card tells you nothing. */
+function signalTime(s) {
+  const value = s.signal_generated_at || s.last_closed;
+  return value
+    ? new Date(value).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short"
+      }) + " IST"
+    : "";
+}
+
+/* A NO_TRADE renders its reason and all available gate state. */
 function renderFlat(s) {
   const bias = s.htf_bias_4h || "—";
   const trig = s.trigger_5m || "none";
-  const cancelled = s.blocker === "FORWARD_ENTRY_NEAR_MISS" || s.blocker === "FORWARD_ENTRY_STALE";
+  const cancelled = s.blocker === "FORWARD_ENTRY_NEAR_MISS" ||
+    s.blocker === "FORWARD_ENTRY_STALE";
   const status = cancelled
     ? ((bias === "BULLISH" ? "BUY" : bias === "BEARISH" ? "SELL" : "ENTRY") + " CANCELLED")
     : s.action === "WATCHING" ? "WATCHING"
@@ -105,24 +106,19 @@ function renderFlat(s) {
     : s.action === "ENTRY_READY" ? "ready"
     : "flat";
 
-  // --- NEW: Signal Time Logic ---
-  const timeStr = s.signal_generated_at
-    ? new Date(s.signal_generated_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST"
-    : (s.last_closed ? new Date(s.last_closed).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST" : "");
-  // ------------------------------
-
   return `<div class="sig">
     <span class="act ${statusClass}">${status}</span>
     <div class="px">${px(s.price)}</div>
     <div class="chips">
       ${chip("4H", bias, bias === "BULLISH" || bias === "BEARISH")}
-      ${chip("15M", s.setup_15m ? "setup" : "none", !!s.setup_15m)}
+      ${chip("15M", s.setup_15m ? (s.poi_quality || "setup") : "none", !!s.setup_15m)}
       ${chip("5M", trig, trig !== "none" && trig !== "")}
     </div>
     <div class="why">${s.reason || s.error || "no alignment"}</div>
-    <div class="src">${s.source || ""} · ⏱️ ${timeStr}</div>
+    <div class="src">${s.source || ""} · ⏱️ ${signalTime(s)}</div>
   </div>`;
 }
+
 function tpRow(tp) {
   if (!tp) return "";
   const dead = tp.reachable ? "" : "dead";
@@ -133,41 +129,43 @@ function tpRow(tp) {
 }
 
 function renderSetup(s) {
-  const bullish = s.htf_bias_4h === "BULLISH";
-  const side = bullish ? "BUY" : s.htf_bias_4h === "BEARISH" ? "SELL" : "SETUP";
-  const dir = bullish ? "buy" : side === "SELL" ? "sell" : "flat";
-  const zoneLabel = s.zone?.has_fvg ? "OB + FVG" : "OB/FVG";
-
-  const timeStr = s.signal_generated_at
-    ? new Date(s.signal_generated_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST"
-    : (s.last_closed ? new Date(s.last_closed).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST" : "");
-
-  // 🔥 TP rows generate करणे — return च्या आधी!
-  const tpRows = [s.tp1, s.tp2, s.tp3]
-    .filter(tp => tp && tp.price)
-    .map(tp => {
-      const reachable = tp.reachable !== false;
-      const cls = reachable ? "" : "dead";
-      const note = reachable ? `${tp.r_multiple || "—"}R` :
-        `<span style="color:#8b949e">${tp.note || "unreachable"}</span>`;
-      return `<tr class="${cls}"><td>${tp.level || "TP"}</td><td>${px(tp.price)}</td><td>${inr(tp.net_inr || 0)}</td><td>${note}</td></tr>`;
-    }).join("");
+  const bias = s.htf_bias_4h || "—";
+  // The setup direction is not necessarily the 4H bias (wrong-way setups are
+  // displayed as blocked). Never label a setup BUY/SELL using bias alone.
+  const rawSide = s.setup_side || s.setup_15m_side || s.side || "";
+  const setupSide = String(rawSide).toLowerCase();
+  const isBull = setupSide === "bull" || setupSide === "buy";
+  const isBear = setupSide === "bear" || setupSide === "sell";
+  const side = isBull ? "BUY" : isBear ? "SELL" : "SETUP";
+  const dir = isBull ? "buy" : isBear ? "sell" : "flat";
+  const blocked = s.action === "NO_TRADE";
+  const status = blocked ? "SETUP BLOCKED" : `${side} SETUP`;
+  const poi = s.poi_quality || s.zone?.poi_quality ||
+    (s.zone?.has_fvg ? "OB + FVG" : "OB/FVG");
+  const entry = s.entry ?? s.entry_level;
+  const stop = s.sl ?? s.stop_level;
+  const tpRows = [s.tp1, s.tp2, s.tp3].filter(tp => tp && tp.price).map(tp => {
+    const reachable = tp.reachable !== false;
+    return `<tr class="${reachable ? "" : "dead"}"><td>${tp.level || "TP"}</td>
+      <td>${px(tp.price)}</td><td>${inr(tp.net_inr || 0)}</td>
+      <td>${reachable ? `${tp.r_multiple || "—"}R` : (tp.note || "unreachable")}</td></tr>`;
+  }).join("");
 
   return `<div class="sig">
-    <span class="act setup ${dir}">${side} SETUP</span>
+    <span class="act setup ${dir}">${status}</span>
     <div class="px">${px(s.price)}</div>
     <div class="chips">
-      ${chip("4H", s.htf_bias_4h || "—", bullish || s.htf_bias_4h === "BEARISH")}
-      ${chip("15M", zoneLabel, !!s.setup_15m)}
+      ${chip("4H", bias, bias === "BULLISH" || bias === "BEARISH")}
+      ${chip("15M", poi, !!s.setup_15m)}
       ${chip("5M", s.trigger_5m || "informational", false)}
     </div>
     <table>
-      <tr><td>Entry</td><td>${px(s.entry)}</td><td colspan="2">exact OB/FVG edge · limit</td></tr>
-      ${s.sl != null ? `<tr class="sl"><td>SL</td><td>${px(s.sl)}</td><td colspan="2">planned stop</td></tr>` : ""}
+      ${entry != null ? `<tr><td>Entry</td><td>${px(entry)}</td><td colspan="2">planned POI limit</td></tr>` : ""}
+      ${stop != null ? `<tr class="sl"><td>SL</td><td>${px(stop)}</td><td colspan="2">planned stop</td></tr>` : ""}
       ${tpRows}
     </table>
-    <div class="why">${s.reason || "valid 15M setup; waiting for exact entry touch"}</div>
-    <div class="src">${s.order_status || "PENDING_LIMIT"} · no price chasing · ${s.source || ""} · ⏱️ ${timeStr}</div>
+    <div class="why">${s.reason || "Valid 15M setup; waiting for the planned entry."}</div>
+    <div class="src">${s.blocker || s.order_status || "PENDING_LIMIT"} · no price chasing · ${s.source || ""} · ⏱️ ${signalTime(s)}</div>
   </div>`;
 }
 
@@ -175,12 +173,6 @@ function renderTicket(s) {
   const dir = s.action === "BUY" ? "buy" : "sell";
   const warn = s.tradeable ? "" :
     `<div class="warn">Fee is ${(s.cost_in_r * 100).toFixed(0)}% of the stop distance — above the ${s.max_cost_pct ?? '?'}% limit. Flagged not tradeable.</div>`;
-
-  // --- NEW: Signal Time Logic ---
-  const timeStr = s.signal_generated_at
-    ? new Date(s.signal_generated_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST"
-    : (s.last_closed ? new Date(s.last_closed).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) + " IST" : "");
-  // ------------------------------
 
   return `<div class="sig">
     <span class="act ${dir}">${s.action}</span>
@@ -193,12 +185,7 @@ function renderTicket(s) {
     ${warn}
     <table>
       <tr><td>Entry</td><td>${px(s.entry)}</td><td colspan="2">limit at ${s.zone?.entry_mode || "planned level"}</td></tr>
-      <tr class="sl">
-        <td>SL</td>
-        <td>${px(s.sl)}</td>
-        <td>${inr(s.risk_inr)}</td>
-        <td>${pc(s.sl_distance_pct)}</td>
-      </tr>
+      <tr class="sl"><td>SL</td><td>${px(s.sl)}</td><td>${inr(s.risk_inr)}</td><td>${pc(s.sl_distance_pct)}</td></tr>
       ${tpRow(s.tp1)}${tpRow(s.tp2)}${tpRow(s.tp3)}
     </table>
     <div class="kv">
@@ -212,10 +199,10 @@ function renderTicket(s) {
       <div><label>Slippage</label><b>${inr(s.slippage_inr)}</b></div>
     </div>
     <div class="why">${s.reason || ""}</div>
-    <!-- UPDATED LINE BELOW -->
-    <div class="src">${s.source || ""} · ⏱️ <b>Signal Time:</b> ${timeStr}</div>
+    <div class="src">${s.source || ""} · ⏱️ <b>Signal Time:</b> ${signalTime(s)}</div>
   </div>`;
 }
+
 async function loadLivePrices() {
   try {
     const r = await fetch(`${API}/api/live-prices`, { cache: "no-store" });
@@ -254,17 +241,15 @@ async function loadSignals() {
       if (!el) return;
       el.innerHTML = (s.action === "BUY" || s.action === "SELL")
         ? renderTicket(s)
-        : s.action === "WATCHING" && s.setup_15m
+        // Render valid setups even if a separate gate blocks taking the trade.
+        : s.setup_15m
           ? renderSetup(s)
           : renderFlat(s);
     });
 
     const n = d.actionable ?? 0;
-    const setupCount = (d.results || []).filter(s =>
-      s.action === "WATCHING" && s.setup_15m &&
-      (s.htf_bias_4h === "BULLISH" || s.htf_bias_4h === "BEARISH")
-    ).length;
-    setStatus(`🟢 Live · ${n} actionable · ${setupCount} pending setups · ${new Date().toLocaleTimeString("en-IN")}`,
+    const setupCount = (d.results || []).filter(s => s.setup_15m).length;
+    setStatus(`🟢 Live · ${n} actionable · ${setupCount} 15M setups · ${new Date().toLocaleTimeString("en-IN")}`,
       n > 0 || setupCount > 0 ? "#2ea043" : "#8b949e");
   } catch (e) {
     setStatus(`🔴 Disconnected (${e.message}) — retrying`, "#da3633");
@@ -277,16 +262,12 @@ async function loadSignals() {
   }
 }
 
-/* The verdict panel loads first and sits above the signals, because whether
-   the system has an edge matters more than what it happens to say today. */
 async function loadViability() {
   const el = document.getElementById("viability");
   if (!el) return;
   el.innerHTML = `<div class="verdict wait"><b>MEASURING</b>
     <p>Running three arms on ETH. The first run after a cold start takes a minute.</p></div>`;
   try {
-    // No timeout meant a hung request sat on MEASURING forever: fetch
-    // neither resolved nor rejected, so the catch below never ran.
     const ctrl = new AbortController();
     const killer = setTimeout(() => ctrl.abort(), 120000);
     let r;
@@ -319,48 +300,35 @@ function armRow(m) {
     <td>${m.median_cost_in_r}</td></tr>`;
 }
 
-/* Called by the button in index.html. The timeframe argument is accepted for
-   backward compatibility and ignored: the engine is fixed 4H/15M/5M. */
+/* Fixed multi-timeframe engine: 4H bias, 15M setup, 5M entry. */
 document.addEventListener("DOMContentLoaded", () => {
-    injectCss();
+  injectCss();
+  const tf = document.getElementById("bt-tf");
+  if (tf) {
+    tf.innerHTML = `<option>4H bias · 15M setup · 5M entry</option>`;
+    tf.disabled = true;
+  }
 
-    // the engine is fixed multi-timeframe now, so a single-TF selector is a lie
-    const tf = document.getElementById("bt-tf");
-    if (tf) {
-        tf.innerHTML = `<option>4H bias · 15M setup · 5M entry</option>`;
-        tf.disabled = true;
-    }
-
-    loadSignals();
-    loadMarketSentiment(); // मार्केट सेंटिमेंट लगेच लोड होईल
-
-    // Signals are checked every 30 seconds. The API cache prevents a full
-    // scan on every browser poll.
-    setInterval(loadSignals, REFRESH_MS);
-    // Live price ticks refresh fast and independently of the signal engine.
-    setInterval(loadLivePrices, PRICE_REFRESH_MS);
-    // Market sentiment is independent and does not need frequent polling.
-    setInterval(loadMarketSentiment, SENTIMENT_REFRESH_MS);
+  loadSignals();
+  loadMarketSentiment();
+  setInterval(loadSignals, REFRESH_MS);
+  setInterval(loadLivePrices, PRICE_REFRESH_MS);
+  setInterval(loadMarketSentiment, SENTIMENT_REFRESH_MS);
 });
 
-// --- Market Sentiment API Function ---
 async function loadMarketSentiment() {
-    try {
-        let res = await fetch("https://api.alternative.me/fng/");
-        let result = await res.json();
-        if (result && result.data && result.data.length > 0) {
-            let sentiment = result.data[0].value_classification;
-            let value = result.data[0].value;
-            let sentEl = document.getElementById("sentiment-text");
-            if (sentEl) {
-                sentEl.innerText = `${sentiment} (${value}/100)`;
-            }
-        }
-    } catch (error) {
-        console.log("Sentiment load error", error);
-        let sentEl = document.getElementById("sentiment-text");
-        if (sentEl) {
-            sentEl.innerText = "Unavailable";
-        }
+  try {
+    const res = await fetch("https://api.alternative.me/fng/");
+    const result = await res.json();
+    if (result && result.data && result.data.length > 0) {
+      const sentiment = result.data[0].value_classification;
+      const value = result.data[0].value;
+      const sentEl = document.getElementById("sentiment-text");
+      if (sentEl) sentEl.innerText = `${sentiment} (${value}/100)`;
     }
+  } catch (error) {
+    console.log("Sentiment load error", error);
+    const sentEl = document.getElementById("sentiment-text");
+    if (sentEl) sentEl.innerText = "Unavailable";
+  }
 }
