@@ -17,9 +17,9 @@
 ## Executive Summary & Latest Pooled Metrics
 - **Total Symbols Usable:** 17
 - **Total Trades Pooled:** 7
-- **Pooled Edge (INR):** 22.6
-- **Standard Error:** 15.8
-- **Sigma (Z-Score):** 1.43
+- **Pooled Edge (INR):** 18.8
+- **Standard Error:** 15.5
+- **Sigma (Z-Score):** 1.21
 - **Significant at 95%:** False
 - **Pooled Net PnL (INR):** -1436.0
 - **Pooled Profit Factor:** 0.17
@@ -35,11 +35,11 @@ A relative edge is not enough for production. The strategy is **not considered p
 ## Per-Symbol Performance Table (T-1 trades only)
 | Symbol | Trades (T-1) | Win% | PF | Expectancy (INR) | Random Mean (OOS) | Edge (OOS) | Net PnL (INR) | WF Folds (OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| BTC | 1 | 0.0% | 0.0 | -700.0 | -222.2 | +168.5 | -700.0 | 2/4 |
-| SOL | 1 | 100.0% | n/a | 236.0 | -143.8 | +192.7 | 236.0 | 4/4 |
+| BTC | 1 | 0.0% | 0.0 | -700.0 | -91.5 | +167.1 | -700.0 | 2/4 |
+| SOL | 1 | 100.0% | n/a | 236.0 | -144.7 | +167.9 | 236.0 | 4/4 |
 | ADA | 1 | 100.0% | n/a | 65.0 | -136.1 | +21.8 | 65.0 | 2/4 |
-| DEXE | 2 | 0.0% | 0.0 | -308.5 | -100.0 | +15.3 | -617.0 | 2/3 |
-| BNB | 1 | 0.0% | 0.0 | -237.0 | -78.5 | +16.9 | -237.0 | 3/4 |
+| DEXE | 2 | 0.0% | 0.0 | -308.5 | -124.6 | +13.4 | -617.0 | 2/3 |
+| BNB | 1 | 0.0% | 0.0 | -237.0 | -63.7 | +18.9 | -237.0 | 3/4 |
 | 1000PEPE | 1 | 0.0% | 0.0 | -183.0 | -247.4 | -28.0 | -183.0 | 2/4 |
 
 ---
