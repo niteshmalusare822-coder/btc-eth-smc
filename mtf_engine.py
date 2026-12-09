@@ -107,7 +107,7 @@ PARAMS = {
 
     # ── 5M ENTRY QUALITY GATE (blocking, unlike trigger_series) ────────
     "require_5m_quality_gate": True,
-    "early_poi": True,
+    "early_poi": False,  # Strict SMC mode: no pre-BOS displacement POIs
     "volume_expansion_min": 1.2,   # 1.2 वरून 1.0 करा (कमी Volume चालेल)
     "close_ratio_min": 0.5,        # 0.5 वरून 0.4 करा (थोडा कमकुवत Close चालेल)
                                 
@@ -335,9 +335,15 @@ def find_setups(df_15m, p=None, calib_end=None):
         require_imbalance=p.get("require_ob_imbalance", True),
         imbalance_window=p.get("imbalance_window", 3))
 
-    # EARLY POI: arm the zone at the close of the displacement candle.
-    # This is causal and avoids waiting for a later confirmed swing/BOS.
-    if p.get("early_poi", True):
+    # STRICT SMC MODE (Option A): every tradeable POI must originate from
+    # a displacement BOS that passed the configured structure confirmation.
+    # Early displacement candidates are deliberately disabled here because
+    # they have no confirmed BOS lineage and would bypass the acceptance gate.
+    # The legacy flag remains readable for compatibility, but cannot override
+    # strict mode while structure confirmation is required.
+    strict_structure = bool(p.get("require_structure_confirmation", True))
+    allow_early_poi = bool(p.get("early_poi", False)) and not strict_structure
+    if allow_early_poi:
         early = poi.find_displacement_pois(df, body_threshold=thr)
         if not use_ob:
             early = [z for z in early if z.kind != "ob"]
@@ -426,21 +432,37 @@ def find_setups(df_15m, p=None, calib_end=None):
         depth = float(p.get("retest_depth", 0.0))
         for z in obs:
             span = z.top - z.bottom
-            # depth 0 = the zone edge; higher values demand a deeper return
+            # depth 0 = the near edge of the zone; higher values demand
+            # deeper penetration. A retest must overlap the actual zone,
+            # not merely gap completely through it.
             edge = (z.top - span * depth) if z.side == "bull" \
                 else (z.bottom + span * depth)
             last = min(z.confirmed_idx + wait, len(df) - 1)
+            # A zone invalidated on bar d cannot be retested on/after d.
+            if z.dead_idx is not None:
+                last = min(last, z.dead_idx - 1)
             for j in range(z.confirmed_idx + 1, last + 1):
-                inside = (lo_a[j] <= edge) if z.side == "bull" \
+                overlaps_zone = (hi_a[j] >= z.bottom and lo_a[j] <= z.top)
+                reaches_depth = (lo_a[j] <= edge) if z.side == "bull" \
                     else (hi_a[j] >= edge)
-                if inside:
+                if overlaps_zone and reaches_depth:
                     retest_idx[id(z)] = j
                     break
 
     setups = []
     for z in obs:
-        has_fvg = any(f.confirmed_idx <= z.confirmed_idx and poi.dragon_fruit(z, f)
-                      for f in fvgs)
+        # Confluence is only credited when the FVG belongs to the SAME BOS
+        # event as this OB. A nearby/unrelated gap must not upgrade an OB.
+        if z.kind == "ob":
+            bos_idx = z.meta.get("bos_idx")
+            has_fvg = any(
+                f.meta.get("from_break_idx") == bos_idx
+                and f.confirmed_idx <= z.confirmed_idx
+                and poi.dragon_fruit(z, f)
+                for f in fvgs
+            )
+        else:
+            has_fvg = False
         # Canonical execution edge: BUY at POI bottom, SELL at POI top.
         mode = p.get("ob_entry_mode", "zone_edge")
         entry = z.entry_at(mode)
