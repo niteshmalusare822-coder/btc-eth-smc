@@ -372,36 +372,73 @@ def find_fvgs(
     require_displacement: bool = True,
     min_gap_frac: float = 0.0,
 ) -> list[Zone]:
-    """Three-candle imbalance. Confirmed at the close of the third candle."""
+    """Detect directional three-candle FVGs without look-ahead.
+
+    Bullish: low[i] > high[i-2] AND the middle candle closes bullish.
+    Bearish: high[i] < low[i-2] AND the middle candle closes bearish.
+
+    The middle candle is the displacement/formation candle; the FVG becomes
+    knowable only at the close of candle i (the third candle).
+    """
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError("df must be a pandas DataFrame")
+    required = {"open", "high", "low", "close"}
+    missing = required.difference(df.columns)
+    if missing:
+        raise ValueError(f"FVG detection missing columns: {sorted(missing)}")
+    if not np.isfinite(min_gap_frac) or min_gap_frac < 0:
+        raise ValueError("min_gap_frac must be finite and non-negative")
     if "body_vs_median" not in df.columns:
         df = add_candle_metrics(df)
 
-    highs = df["high"].to_numpy()
-    lows = df["low"].to_numpy()
-    bvm = df["body_vs_median"].to_numpy()
-    rng = (df["high"] - df["low"]).to_numpy()
+    opens = df["open"].to_numpy(dtype=float)
+    closes = df["close"].to_numpy(dtype=float)
+    highs = df["high"].to_numpy(dtype=float)
+    lows = df["low"].to_numpy(dtype=float)
+    bvm = df["body_vs_median"].to_numpy(dtype=float)
+    rng = (highs - lows)
     thr = _as_array(body_threshold, len(df))
     zones: list[Zone] = []
 
     for i in range(2, len(df)):
-        mid_ok = (not require_displacement) or bvm[i - 1] >= thr[i - 1]
-        if not mid_ok:
+        mid = i - 1
+        # Reject malformed OHLC rows rather than constructing inverted zones.
+        if not np.all(np.isfinite([opens[mid], closes[mid], highs[mid], lows[mid],
+                                   highs[i - 2], lows[i - 2], highs[i], lows[i]])):
             continue
-        mid_range = rng[i - 1] if rng[i - 1] > 0 else np.nan
+        if highs[mid] < max(opens[mid], closes[mid]) or lows[mid] > min(opens[mid], closes[mid]):
+            continue
+        if not (highs[mid] >= lows[mid] and highs[i - 2] >= lows[i - 2]
+                and highs[i] >= lows[i]):
+            continue
+        if require_displacement and (not np.isfinite(bvm[mid]) or bvm[mid] < thr[mid]):
+            continue
 
-        gap = lows[i] - highs[i - 2]
-        if gap > 0 and (np.isnan(mid_range) or gap / mid_range >= min_gap_frac):
+        mid_range = rng[mid]
+        if mid_range <= 0:
+            continue
+
+        # Bullish FVG: bullish displacement candle + clean gap below it.
+        bull_gap = lows[i] - highs[i - 2]
+        if closes[mid] > opens[mid] and bull_gap > 0 \
+                and bull_gap / mid_range >= min_gap_frac:
             zones.append(Zone(
                 "fvg", "bull", float(lows[i]), float(highs[i - 2]),
-                formed_idx=i - 1, confirmed_idx=i,
-                meta={"displacement": float(bvm[i - 1])}))
+                formed_idx=mid, confirmed_idx=i,
+                meta={"displacement": float(bvm[mid]), "gap_size": float(bull_gap),
+                      "direction_validated": True},
+            ))
 
-        gap = lows[i - 2] - highs[i]
-        if gap > 0 and (np.isnan(mid_range) or gap / mid_range >= min_gap_frac):
+        # Bearish FVG: bearish displacement candle + clean gap above it.
+        bear_gap = lows[i - 2] - highs[i]
+        if closes[mid] < opens[mid] and bear_gap > 0 \
+                and bear_gap / mid_range >= min_gap_frac:
             zones.append(Zone(
                 "fvg", "bear", float(lows[i - 2]), float(highs[i]),
-                formed_idx=i - 1, confirmed_idx=i,
-                meta={"displacement": float(bvm[i - 1])}))
+                formed_idx=mid, confirmed_idx=i,
+                meta={"displacement": float(bvm[mid]), "gap_size": float(bear_gap),
+                      "direction_validated": True},
+            ))
 
     return zones
 
@@ -450,21 +487,31 @@ def find_displacement_pois(
             mid = i - 1
             if not np.isfinite(bvm[mid]) or bvm[mid] < thr[mid]:
                 continue
+            if not np.all(np.isfinite([o[mid], c[mid], h[mid], lo[mid],
+                                       h[i - 2], lo[i - 2], h[i], lo[i]])):
+                continue
+            mid_range = h[mid] - lo[mid]
+            if mid_range <= 0:
+                continue
+
             bull_gap = lo[i] - h[i - 2]
-            if bull_gap > 0:
+            if c[mid] > o[mid] and bull_gap > 0:
                 zones.append(Zone(
                     "fvg", "bull", float(lo[i]), float(h[i - 2]),
                     formed_idx=mid, confirmed_idx=i,
                     meta={"early_displacement": True, "displacement_idx": mid,
-                          "displacement": float(bvm[mid])},
+                          "displacement": float(bvm[mid]), "gap_size": float(bull_gap),
+                          "direction_validated": True},
                 ))
+
             bear_gap = lo[i - 2] - h[i]
-            if bear_gap > 0:
+            if c[mid] < o[mid] and bear_gap > 0:
                 zones.append(Zone(
                     "fvg", "bear", float(lo[i - 2]), float(h[i]),
                     formed_idx=mid, confirmed_idx=i,
                     meta={"early_displacement": True, "displacement_idx": mid,
-                          "displacement": float(bvm[mid])},
+                          "displacement": float(bvm[mid]), "gap_size": float(bear_gap),
+                          "direction_validated": True},
                 ))
     return zones
 
@@ -479,92 +526,81 @@ def find_order_blocks(
     imbalance_window: int = 3,
     min_gap_frac: float = 0.0,
 ) -> list[Zone]:
-    """Last opposite-colour candle before the leg that broke structure, with
-    the two validity conditions the sources insist on.
+    """Find the last opposite-colour candle before a confirmed displacement BOS.
 
-    RULE 1 - LIQUIDITY SWEEP (source slides 3 and 5)
-        A bullish order block is the last BEARISH candle before the up-leg, and
-        that candle's LOW must trade below the PREVIOUS candle's low. It has to
-        take out the liquidity resting under the prior candle. If it does not,
-        the block is invalid.
-        Bearish is the mirror: the last BULLISH candle's HIGH must exceed the
-        previous candle's high.
-
-    RULE 2 - IMBALANCE (source slides 4 and 6)
-        There must be a gap near the block. For a bullish block, price must
-        leave an unfilled gap above it: some candle within imbalance_window
-        must open a hole between the block candle's high and a later candle's
-        low. No gap, no block.
-
-    Both were missing entirely before this. Every last-opposite-colour candle
-    was being accepted, which is why the zone count was high and the hit rate
-    was not.
-
-    confirmed_idx is still the BOS bar. The block does not exist as a tradeable
-    object until the break happens, and validity is judged only on candles at
-    or before that bar.
+    The bullish OB is the last bearish candle; the bearish OB is the last
+    bullish candle. Sweep and adjacent-imbalance requirements remain explicit
+    policy gates. Metadata records whether those properties were actually
+    observed, regardless of whether a gate was enabled.
     """
-    o = df["open"].to_numpy()
-    c = df["close"].to_numpy()
-    h = df["high"].to_numpy()
-    lo = df["low"].to_numpy()
+    required = {"open", "high", "low", "close"}
+    missing = required.difference(df.columns)
+    if missing:
+        raise ValueError(f"OB detection missing columns: {sorted(missing)}")
+    if lookback < 1 or imbalance_window < 2:
+        raise ValueError("lookback must be >= 1 and imbalance_window must be >= 2")
+    if not np.isfinite(min_gap_frac) or min_gap_frac < 0:
+        raise ValueError("min_gap_frac must be finite and non-negative")
     if "body_dominance" not in df.columns:
         df = add_candle_metrics(df)
-    dom = df["body_dominance"].to_numpy()
+
+    o = df["open"].to_numpy(dtype=float)
+    c = df["close"].to_numpy(dtype=float)
+    h = df["high"].to_numpy(dtype=float)
+    lo = df["low"].to_numpy(dtype=float)
+    dom = df["body_dominance"].to_numpy(dtype=float)
     n = len(df)
 
     zones: list[Zone] = []
     for ev in bos_events:
-        if ev.is_sweep:
+        if ev.is_sweep or ev.side not in ("bull", "bear") or not (0 < ev.idx < n):
             continue
-        start_i = max(1, ev.idx - lookback)
+        start_i = max(1, ev.idx - int(lookback))
         want_bear = ev.side == "bull"
 
         found = None
         for j in range(ev.idx - 1, start_i - 1, -1):
+            if not np.all(np.isfinite([o[j], c[j], h[j], lo[j], lo[j - 1], h[j - 1]])):
+                continue
             is_bear, is_bull = c[j] < o[j], c[j] > o[j]
             if want_bear and not is_bear:
                 continue
             if not want_bear and not is_bull:
                 continue
 
-            # RULE 1: this candle must have swept the previous candle
-            if require_sweep:
-                if want_bear and not (lo[j] < lo[j - 1]):
-                    continue
-                if not want_bear and not (h[j] > h[j - 1]):
-                    continue
-
+            # Sweep is measured against the immediately preceding candle.
+            swept_previous = (lo[j] < lo[j - 1]) if want_bear else (h[j] > h[j - 1])
+            if require_sweep and not swept_previous:
+                continue
             found = j
             break
 
         if found is None:
             continue
 
-        # RULE 2: an unfilled gap must sit next to the block
-        gap_ok, gap_size = (not require_imbalance), 0.0
-        if require_imbalance:
-            last = min(found + imbalance_window, ev.idx, n - 1)
-            for k in range(found + 2, last + 1):
-                if want_bear:
-                    gap = lo[k] - h[found]          # hole above a bullish block
-                else:
-                    gap = lo[found] - h[k]          # hole below a bearish block
-                if gap <= 0:
-                    continue
-                rng = max(h[found] - lo[found], 1e-12)
-                if gap / rng >= min_gap_frac:
-                    gap_ok, gap_size = True, float(gap)
-                    break
-        if not gap_ok:
+        swept_previous = (lo[found] < lo[found - 1]) if want_bear \
+            else (h[found] > h[found - 1])
+
+        # Measure adjacent imbalance even when the policy gate is disabled;
+        # the gate controls acceptance, not the truth of the metadata.
+        gap_ok, gap_size = False, 0.0
+        last = min(found + int(imbalance_window), ev.idx, n - 1)
+        for k in range(found + 2, last + 1):
+            if not np.all(np.isfinite([h[found], lo[found], lo[k], h[k]])):
+                continue
+            gap = (lo[k] - h[found]) if want_bear else (lo[found] - h[k])
+            if gap <= 0:
+                continue
+            block_range = max(h[found] - lo[found], 1e-12)
+            if gap / block_range >= min_gap_frac:
+                gap_ok, gap_size = True, float(gap)
+                break
+        if require_imbalance and not gap_ok:
             continue
 
         wick_top, wick_bottom = float(h[found]), float(lo[found])
         body_top = float(max(o[found], c[found]))
         body_bottom = float(min(o[found], c[found]))
-
-        # the nominal zone still follows the source's body-dominance rule, but
-        # entry and stop now read the explicit bounds instead of guessing
         if dom[found] >= body_dominance_cut:
             top, bottom = body_top, body_bottom
         else:
@@ -576,9 +612,8 @@ def find_order_blocks(
             body_top=body_top, body_bottom=body_bottom,
             formed_idx=found, confirmed_idx=ev.idx,
             meta={"bos_idx": ev.idx, "displacement": ev.body_vs_median,
-                  "swept_previous": bool(require_sweep),
-                  "imbalance": bool(require_imbalance),
-                  "gap_size": gap_size,
+                  "swept_previous": bool(swept_previous),
+                  "imbalance": bool(gap_ok), "gap_size": gap_size,
                   "body_dominant": bool(dom[found] >= body_dominance_cut)},
         ))
     return zones
