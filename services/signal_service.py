@@ -56,7 +56,7 @@ def run_symbol(symbol, bars, cfg):
     frames, meta = RD.load_research(symbol, bars)
     if frames is None:
         return {"symbol": symbol, "error": (meta or {}).get("error", "no data")}
-    rep = B.full_report(symbol, frames["5m"], frames["15m"], frames["4h"],
+    rep = B.full_report(symbol, frames["5m"], frames["15m"], frames["1h"],
                         cfg=cfg)
     oos = {m["arm"]: m for m in rep.get("out_of_sample", [])}
     smc, rnd = oos.get(ARM, {}), oos.get(MATCHED, {})
@@ -320,20 +320,20 @@ def _calculate_atr(df: pd.DataFrame, period: int = 14) -> float:
 def build_signal(symbol: str) -> dict:
     """खरे सिग्नल जनरेट करणारे फंक्शन, जे ATR सह size_position ला कॉल करते."""
     try:
-        # 1. डेटा लोड करा (5m, 15m, 4h)
+        # 1. डेटा लोड करा (5m, 15m, 1h)
         frames, meta = RD.load_research(symbol, bars=1000)
         if frames is None:
             return {"symbol": symbol, "action": "NO_TRADE", "reason": meta.get("error", "No data available")}
 
         df_5m = frames.get("5m")
         df_15m = frames.get("15m")
-        df_4h = frames.get("4h")
+        df_1h = frames.get("1h")
 
-        if df_5m is None or df_15m is None or df_4h is None:
+        if df_5m is None or df_15m is None or df_1h is None:
             return {"symbol": symbol, "action": "NO_TRADE", "reason": "Insufficient timeframe data"}
 
         # 2. MTF Engine कडून Context आणि Signal मिळवा (अचूक फंक्शन्स)
-        ctx = M.build_context(df_5m, df_15m, df_4h)
+        ctx = M.build_context(df_5m, df_15m, df_1h)
         
         # latest bar चा index आणि timestamp घ्या
         latest_idx = len(df_5m) - 1
@@ -353,7 +353,7 @@ def build_signal(symbol: str) -> dict:
             return {
                 "symbol": symbol, "action": "NO_TRADE", "tradeable": False,
                 "reason": reason or "No valid SMC setup found",
-                "bias_4h": ctx["bias"][latest_idx],
+                "bias_1h": ctx["bias"][latest_idx],
                 "setup_15m": "NONE",
                 "trigger_5m": ctx["trigger"][latest_idx] or "NONE"
             }
@@ -395,7 +395,7 @@ def build_signal(symbol: str) -> dict:
             return {
                 "symbol": symbol, "action": "NO_TRADE", "tradeable": False,
                 "reason": f"Sizing failed: {sizing.reason}",
-                "bias_4h": ctx["bias"][latest_idx],
+                "bias_1h": ctx["bias"][latest_idx],
                 "setup_15m": "ACTIVE",
                 "trigger_5m": ctx["trigger"][latest_idx] or "NONE"
             }
@@ -419,7 +419,7 @@ def build_signal(symbol: str) -> dict:
             "rr": round(tps[0]["r_multiple"] if len(tps) > 0 else 0, 2),
             "fees": round(sizing.fees_inr, 2),
             "slippage": round(sizing.slippage_inr, 2),
-            "bias_4h": ctx["bias"][latest_idx],
+            "bias_1h": ctx["bias"][latest_idx],
             "setup_15m": "ACTIVE",
             "trigger_5m": ctx["trigger"][latest_idx] or "NONE"
         }
