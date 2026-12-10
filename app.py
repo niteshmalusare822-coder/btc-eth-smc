@@ -12,7 +12,7 @@ GET /api/report/<symbol>              3-arm measurement: RANDOM vs SMC vs SMC_MT
 
 Every signal returns the complete ticket the spec asked for: entry, SL,
 TP1/2/3, position size, allowed leverage, risk in rupees, potential profit,
-R:R, fees, slippage, 4H bias, 15M setup, 5M trigger and the reason.
+R:R, fees, slippage, 1H bias, 15M setup, 5M trigger and the reason.
 
 A NO_TRADE is returned with the reason, not as an empty payload. Knowing which
 timeframe disagreed is the useful part.
