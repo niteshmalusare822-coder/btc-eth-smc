@@ -83,13 +83,13 @@ RESOLUTION = {
     "5m": "5",
     "15m": "15",
     "1h": "60",
-    "4h": "240",
+    "1h": "240",
 }
 TF_SECONDS = {
     "5m": 300,
     "15m": 900,
     "1h": 3600,
-    "4h": 14400,
+    "1h": 14400,
 }
 
 
@@ -113,14 +113,14 @@ WARMUP_BARS = {
     "5m": 600,
     "15m": 600,
     "1h": 400,
-    "4h": 200,
+    "1h": 200,
 }
 
 MIN_BARS_BY_TF = {
     "5m": 300,
     "15m": 300,
     "1h": 100,
-    "4h": 40,
+    "1h": 40,
 }
 
 
@@ -210,7 +210,7 @@ def required_bars(bars_5m):
 
     Equivalent wall-clock coverage:
         15m -> approximately 3334 candles
-        4h  -> approximately 834 candles
+        1h  -> approximately 834 candles
 
     Warmup is added separately.
     """
@@ -537,24 +537,24 @@ def fetch_ohlcv_history(
         (dataframe, metadata)
     """
 
-    # --- 4H RESAMPLING WORKAROUND ---
-    # CoinDCX direct 4h API support नसल्यामुळे, आपण 4h डेटा मागवून त्याला 4h मध्ये Resample करू!
-    if timeframe == "4h":
+    # --- 1H RESAMPLING WORKAROUND ---
+    # CoinDCX direct 1h API support नसल्यामुळे, आपण 1h डेटा मागवून त्याला 1h मध्ये Resample करू!
+    if timeframe == "1h":
         df_1h, meta_1h = fetch_ohlcv_history(venue, symbol, "1h", target_bars * 4, since, now)
         if df_1h is None or df_1h.empty:
             return None, meta_1h
         
         df_1h = df_1h.set_index("ts")
 
-        # Build only complete 4H candles.  A plain resample() can create a
+        # Build only complete 1H candles.  A plain resample() can create a
         # partial first bucket when the 1H history starts mid-block; that
         # partial candle must not become an HTF decision candle.
         grouped = df_1h.resample(
-            "4h",
+            "1h",
             label="left",
             closed="left",
         )
-        df_4h = grouped.agg({
+        df_1h = grouped.agg({
             "open": "first",
             "high": "max",
             "low": "min",
@@ -562,14 +562,14 @@ def fetch_ohlcv_history(
             "volume": "sum",
         })
         counts = grouped["close"].count()
-        df_4h = (
-            df_4h[counts == 4]
+        df_1h = (
+            df_1h[counts == 4]
             .dropna()
             .reset_index()
         )
         
-        cleaned_df = _clean(df_4h)
-        meta_1h["timeframe"] = "4h"
+        cleaned_df = _clean(df_1h)
+        meta_1h["timeframe"] = "1h"
         meta_1h["actual_bars"] = len(cleaned_df)
         return cleaned_df, meta_1h
     # --------------------------------
@@ -960,7 +960,7 @@ def align_common_window(
  
     Two rules, and neither is min()/max() across all frames.
  
-    END. The decision anchor is the fast frame's last closed bar. A 4H bar
+    END. The decision anchor is the fast frame's last closed bar. A 1H bar
     closes twelve times less often than a 5M bar, so min(last_ts) dragged the
     5M timeline back to the top of a previous hour and every live signal was
     decided on a candle up to 115 minutes old. Higher-frame causality is
@@ -971,10 +971,10 @@ def align_common_window(
     START. Only the FAST frame is trimmed at the start. required_bars()
     deliberately fetches 600 extra higher-timeframe bars as warmup;
     max(first_ts) threw that prefix away on every run. Calibration is a
-    500-bar trailing quantile with min_periods=100, so a truncated 4H frame
+    500-bar trailing quantile with min_periods=100, so a truncated 1H frame
     leaves the displacement threshold at +inf for its first 100 bars, no BOS
     can fire, and htf_bias_series sits on NEUTRAL for most of the window.
-    Measured on a 1200-bar live load: 700 4H bars became 149, and the bias mix
+    Measured on a 1200-bar live load: 700 1H bars became 149, and the bias mix
     went from 18% NEUTRAL to 95% NEUTRAL.
  
     preserve_live_latest is kept for callers that still pass it, but the end
@@ -1042,7 +1042,7 @@ def load_mtf(
     live=True,
 ):
     """
-    Load 5m, 15m and 4h historical data.
+    Load 5m, 15m and 1h historical data.
 
     Preference:
         1. CoinDCX for all frames
@@ -1086,7 +1086,7 @@ def load_mtf(
         for timeframe in (
             "5m",
             "15m",
-            "4h",
+            "1h",
         ):
 
             df, meta = fetch_ohlcv_history(
@@ -1174,7 +1174,7 @@ def load_mtf(
     for timeframe in (
         "5m",
         "15m",
-        "4h",
+        "1h",
     ):
 
         found = False
@@ -1362,8 +1362,8 @@ def _finish(
             int(need["15m"]),
 
 
-        "requested_with_warmup_4h":
-            int(need["4h"]),
+        "requested_with_warmup_1h":
+            int(need["1h"]),
 
 
         # Actual usable data after common-window alignment.
@@ -1374,8 +1374,8 @@ def _finish(
         "actual_bars_15m":
             int(len(frames["15m"])),
 
-        "actual_bars_4h":
-            int(len(frames["4h"])),
+        "actual_bars_1h":
+            int(len(frames["1h"])),
 
 
         "usable_5m_bars":
@@ -1384,8 +1384,8 @@ def _finish(
         "usable_15m_bars":
             int(len(frames["15m"])),
 
-        "usable_4h_bars":
-            int(len(frames["4h"])),
+        "usable_1h_bars":
+            int(len(frames["1h"])),
 
 
         # Common historical window.
