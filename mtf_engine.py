@@ -1,8 +1,8 @@
 """
-mtf_engine.py — 4H bias, 15M setup, 5M trigger. One decision, three jobs.
+mtf_engine.py — 1H bias, 15M setup, 5M trigger. One decision, three jobs.
 
-    4H   decides DIRECTION.   BULLISH / BEARISH / NEUTRAL. Neutral = no trade.
-    15M  decides WHETHER a setup exists, in the 4H direction only.
+    1H   decides DIRECTION.   BULLISH / BEARISH / NEUTRAL. Neutral = no trade.
+    15M  decides WHETHER a setup exists, in the 1H direction only.
     5M   decides WHEN to enter. It never picks a side.
 
 LOOK-AHEAD CONTROL
@@ -13,7 +13,7 @@ Higher-timeframe state is joined to the 5M timeline with merge_asof on the
 higher frame's CLOSE time, not its open time. A 15M candle stamped 10:00 does
 not exist as information until 10:15. The join therefore uses
 `ts + one_bar_duration` as the key, so a 5M bar at 10:05 sees the 15M candle
-that closed at 10:00 and nothing newer. Same for 4H.
+that closed at 10:00 and nothing newer. Same for 1H.
 
 Every structural object (swing, BOS, order block) already carries
 confirmed_idx from poi_factors, and zones are only read through
@@ -43,7 +43,7 @@ import pandas as pd
 
 import poi_factors as poi
 
-TF_MINUTES = {"5m": 5, "15m": 15, "4h": 240}
+TF_MINUTES = {"5m": 5, "15m": 15, "1h": 240}
 
 PARAMS = {
     "swing_left": 1,
@@ -117,7 +117,7 @@ PARAMS = {
     # reports as SETUP_MITIGATED and SETUP_EXPIRED. Turning this on
     # must be justified out of sample, not assumed.
     "require_trending_regime": True,   # 🔥 A/B flag; OFF by default
-    "regime_lookback": 20,              # 4H bars in the compression box
+    "regime_lookback": 20,              # 1H bars in the compression box
     "regime_compression_ratio": 2.5,    # box > ratio × ATR => TRENDING
 }
 
@@ -141,11 +141,11 @@ def _calibrate(df, p, calib_end=None):
 
 
 # ---------------------------------------------------------------------------
-# 4H BIAS
+# 1H BIAS
 # ---------------------------------------------------------------------------
-def htf_bias_series(df_4h, p=None, calib_end=None):
+def htf_bias_series(df_1h, p=None, calib_end=None):
     """
-    BULLISH / BEARISH / NEUTRAL per 4H bar, causal.
+    BULLISH / BEARISH / NEUTRAL per 1H bar, causal.
 
     Direction-first:
 
@@ -160,7 +160,7 @@ def htf_bias_series(df_4h, p=None, calib_end=None):
     """
     p = p or PARAMS
 
-    df = poi.add_candle_metrics(df_4h)
+    df = poi.add_candle_metrics(df_1h)
 
     swings = poi.find_swings(
         df,
@@ -213,12 +213,12 @@ def htf_bias_series(df_4h, p=None, calib_end=None):
 
 
 # ---------------------------------------------------------------------------
-# 4H REGIME (trending vs ranging)
+# 1H REGIME (trending vs ranging)
 # ---------------------------------------------------------------------------
-def htf_regime_series(df_4h, p=None, calib_end=None):
-    """Per-4H-bar causal regime: TRENDING or RANGING.
+def htf_regime_series(df_1h, p=None, calib_end=None):
+    """Per-1H-bar causal regime: TRENDING or RANGING.
 
-    RANGING: the last `regime_lookback` 4H bars fit inside a box smaller
+    RANGING: the last `regime_lookback` 1H bars fit inside a box smaller
     than `regime_compression_ratio` × ATR. Price is coiling, not travelling.
     SMC setups in this state mitigate or expire without paying — which is
     exactly what the audit reports as SETUP_MITIGATED and SETUP_EXPIRED.
@@ -231,7 +231,7 @@ def htf_regime_series(df_4h, p=None, calib_end=None):
     """
     p = p or PARAMS
 
-    df = poi.add_candle_metrics(df_4h)
+    df = poi.add_candle_metrics(df_1h)
     n = len(df)
     lookback = int(p.get("regime_lookback", 20))
     ratio = float(p.get("regime_compression_ratio", 2.5))
@@ -242,7 +242,7 @@ def htf_regime_series(df_4h, p=None, calib_end=None):
     lo = df["low"].to_numpy()
     cl = df["close"].to_numpy()
 
-    # ATR on 4H, rolling (causal)
+    # ATR on 1H, rolling (causal)
     prev_cl = np.roll(cl, 1)
     prev_cl[0] = cl[0]
     tr = np.maximum(hi - lo,
@@ -597,7 +597,7 @@ def _confirm_structure(df, breaks, swings, p):
 # ---------------------------------------------------------------------------
 def trigger_series(df_5m, p=None, calib_end=None):
     """Micro structure shift on 5M. Direction-agnostic: it reports what the
-    5M chart just did, and the caller checks it against the 4H/15M side.
+    5M chart just did, and the caller checks it against the 1H/15M side.
 
     STAYS INFORMATIONAL. decide() does not gate on this — see
     entry_quality_series() below for the blocking 5M check.
@@ -804,7 +804,7 @@ def structure_targets_at(df_15m, swings, ts, side, entry, max_targets=3):
     ][:max_targets]
 
 
-def build_context(df_5m, df_15m, df_4h, p=None, calib_end=None):
+def build_context(df_5m, df_15m, df_1h, p=None, calib_end=None):
     """Everything a bar-by-bar loop needs, precomputed and causal.
 
     calib_end is accepted and ignored. Calibration is now a trailing rolling
@@ -820,14 +820,14 @@ def build_context(df_5m, df_15m, df_4h, p=None, calib_end=None):
     """
     p = p or PARAMS
 
-    bias_df = htf_bias_series(df_4h, p, calib_end)
-    regime_df = htf_regime_series(df_4h, p, calib_end)   # 🔥 नवीन
+    bias_df = htf_bias_series(df_1h, p, calib_end)
+    regime_df = htf_regime_series(df_1h, p, calib_end)   # 🔥 नवीन
     setups, thr15 = find_setups(df_15m, p, calib_end)
     trig = trigger_series(df_5m, p, calib_end)
     quality = entry_quality_series(df_5m, p)
 
-    bias_on_5m = align_htf(df_5m, bias_df, "4h", "htf_bias")
-    regime_on_5m = align_htf(df_5m, regime_df, "4h", "htf_regime")  # 🔥 नवीन
+    bias_on_5m = align_htf(df_5m, bias_df, "1h", "htf_bias")
+    regime_on_5m = align_htf(df_5m, regime_df, "1H", "htf_regime")  # 🔥 नवीन
 
     swings_15m = poi.find_swings(df_15m, p["swing_left"], p["swing_right"])
 
@@ -874,9 +874,9 @@ def active_setups_at(setups, ts, side=None):
 
 BLOCKERS = {
     "OK": "aligned, trade allowed",
-    "HTF_NEUTRAL": "4H bias neutral",
+    "HTF_NEUTRAL": "1H bias neutral",
     "NO_TRIGGER": "no 5M trigger",
-    "TRIGGER_WRONG_WAY": "5M trigger against the 4H direction",
+    "TRIGGER_WRONG_WAY": "5M trigger against the 1H direction",
     "NO_SETUP": "no live 15M setup",
     "SETUP_WRONG_WAY": "15M setup exists but on the other side",
     "SETUP_EXPIRED": "15M setup aged out",
@@ -894,12 +894,12 @@ BLOCKERS = {
 
     # 🔥 नवीन: Regime blocker
     "MARKET_RANGING":
-        "4H range is compressed; SMC setups do not pay in this regime",
+        "1H range is compressed; SMC setups do not pay in this regime",
 }
 
 
 def decide(bias, trigger, setups, ts, quality=True, p=None, regime=None):
-    """Main decision uses 4H bias + 15M setup.
+    """Main decision uses 1H bias + 15M setup.
 
     5M trigger is INFORMATION ONLY and never blocks a valid setup.
 
@@ -907,7 +907,7 @@ def decide(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     `require_5m_quality_gate`. It is OFF by default, so quality remains
     informational unless explicitly enabled.
     
-    regime is optional. When `require_trending_regime` is on and the 4H
+    regime is optional. When `require_trending_regime` is on and the 1H
     state is RANGING, the trade is blocked before any other gate runs.
     
     Returns:
@@ -946,8 +946,8 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
         )
 
     # ------------------------------------------------------------
-    # 🔥 FIX: 4H BIAS PARAT AANLA - SMC cha pahila niyam
-    # 4H BEARISH asel tar fakt SELL, BULLISH asel tar fakt BUY
+    # 🔥 FIX: 1H BIAS PARAT AANLA - SMC cha pahila niyam
+    # 1H BEARISH asel tar fakt SELL, BULLISH asel tar fakt BUY
     # ------------------------------------------------------------
     if bias not in ("BULLISH", "BEARISH"):
         return (
@@ -960,7 +960,7 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     side = "bull" if bias == "BULLISH" else "bear"
 
     # ------------------------------------------------------------
-    # 3. 15M SETUP = Fakt 4H dishecha ghe
+    # 3. 15M SETUP = Fakt 1H dishecha ghe
     # ------------------------------------------------------------
     live = active_setups_at(setups, ts, side=side)
 
@@ -1061,7 +1061,7 @@ def gate_state(bias, trigger, setups, ts, quality=True, p=None):
     )
 
     return {
-        "htf_bias_4h": bias,
+        "htf_bias_1h": bias,
 
         "setup_15m": bool(live_any),
 
