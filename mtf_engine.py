@@ -43,7 +43,7 @@ import pandas as pd
 
 import poi_factors as poi
 
-TF_MINUTES = {"5m": 5, "15m": 15, "1h": 240}
+TF_MINUTES = {"5m": 5, "15m": 15, "1h": 60}
 
 PARAMS = {
     "swing_left": 1,
@@ -827,7 +827,7 @@ def build_context(df_5m, df_15m, df_1h, p=None, calib_end=None):
     quality = entry_quality_series(df_5m, p)
 
     bias_on_5m = align_htf(df_5m, bias_df, "1h", "htf_bias")
-    regime_on_5m = align_htf(df_5m, regime_df, "1H", "htf_regime")  # 🔥 नवीन
+    regime_on_5m = align_htf(df_5m, regime_df, "1h", "htf_regime")  # 🔥 नवीन
 
     swings_15m = poi.find_swings(df_15m, p["swing_left"], p["swing_right"])
 
@@ -1014,7 +1014,7 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
         "OK",
     )
 
-def gate_state(bias, trigger, setups, ts, quality=True, p=None):
+def gate_state(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     """Show all conditions.
 
     5M trigger is informational only and never blocks a trade.
@@ -1058,6 +1058,7 @@ def gate_state(bias, trigger, setups, ts, quality=True, p=None):
         ts,
         quality,
         p,
+        regime,
     )
 
     return {
