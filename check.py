@@ -4,7 +4,7 @@ check.py — backtest vs live parity check.
 
 For every backtest trade that exited yesterday (IST), cut the data at the
 signal bar exactly as live would see it (last LIVE_BARS 5m bars, only closed
-15m / 4h bars), run the same decide() and see if live would have produced
+15m / 1h bars), run the same decide() and see if live would have produced
 the same signal.
 
 Usage:
@@ -46,7 +46,7 @@ def replay_symbol(sym):
         return 0, 0
 
     frames, _ = RD.load_research(sym, bars)
-    df5, df15, df4 = frames["5m"], frames["15m"], frames["4h"]
+    df5, df15, df4 = frames["5m"], frames["15m"], frames["1h"]
     ts5, ts15, ts4 = M._ts(df5["ts"]), M._ts(df15["ts"]), M._ts(df4["ts"])
 
     agree = disagree = 0
