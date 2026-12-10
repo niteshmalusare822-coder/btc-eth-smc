@@ -83,13 +83,11 @@ RESOLUTION = {
     "5m": "5",
     "15m": "15",
     "1h": "60",
-    "1h": "240",
 }
 TF_SECONDS = {
     "5m": 300,
     "15m": 900,
     "1h": 3600,
-    "1h": 14400,
 }
 
 
@@ -113,14 +111,12 @@ WARMUP_BARS = {
     "5m": 600,
     "15m": 600,
     "1h": 400,
-    "1h": 200,
 }
 
 MIN_BARS_BY_TF = {
     "5m": 300,
     "15m": 300,
     "1h": 100,
-    "1h": 40,
 }
 
 
@@ -537,42 +533,6 @@ def fetch_ohlcv_history(
         (dataframe, metadata)
     """
 
-    # --- 1H RESAMPLING WORKAROUND ---
-    # CoinDCX direct 1h API support नसल्यामुळे, आपण 1h डेटा मागवून त्याला 1h मध्ये Resample करू!
-    if timeframe == "1h":
-        df_1h, meta_1h = fetch_ohlcv_history(venue, symbol, "1h", target_bars * 4, since, now)
-        if df_1h is None or df_1h.empty:
-            return None, meta_1h
-        
-        df_1h = df_1h.set_index("ts")
-
-        # Build only complete 1H candles.  A plain resample() can create a
-        # partial first bucket when the 1H history starts mid-block; that
-        # partial candle must not become an HTF decision candle.
-        grouped = df_1h.resample(
-            "1h",
-            label="left",
-            closed="left",
-        )
-        df_1h = grouped.agg({
-            "open": "first",
-            "high": "max",
-            "low": "min",
-            "close": "last",
-            "volume": "sum",
-        })
-        counts = grouped["close"].count()
-        df_1h = (
-            df_1h[counts == 4]
-            .dropna()
-            .reset_index()
-        )
-        
-        cleaned_df = _clean(df_1h)
-        meta_1h["timeframe"] = "1h"
-        meta_1h["actual_bars"] = len(cleaned_df)
-        return cleaned_df, meta_1h
-    # --------------------------------
 
     seconds = TF_SECONDS.get(timeframe)
 
