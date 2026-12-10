@@ -6,23 +6,21 @@
 
 ```text
 A) Unique setups by final outcome (what actually happened to each setup)
-      12  NO_REACHABLE_TARGETS
-       2  ALERT
-       1  INVALIDATED
+       8  NO_REACHABLE_TARGETS
+       1  ALERT
        1  COST_GATE
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
     4271  NO_SETUP
-     420  WEAK_5M_CONFIRMATION
-     153  SETUP_WRONG_WAY
-      45  NO_REACHABLE_TARGETS
-       5  ALERT
-       1  INVALIDATED
+     368  SETUP_WRONG_WAY
+     231  WEAK_5M_CONFIRMATION
+      23  NO_REACHABLE_TARGETS
+       2  ALERT
        1  COST_GATE
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   NO_REACHABLE_TARGETS  (12)
+   NO_REACHABLE_TARGETS  (8)
       file : risk.py
       where: _rupee_targets() (about line 331), TP_R_LADDER (about line 56); structure_limit is passed from live_signal.py (~143) and backtest.py (~311)
       find : grep -n "TP_R_LADDER\|structure_limit\|def _rupee_targets" risk.py services/live_signal.py backtest.py
@@ -30,12 +28,6 @@ D) Where to look (report only, nothing here is applied automatically)
       try  : A/B: structure_limit = farthest swing instead of the nearest, behind a flag
       try  : Check stop width first: a very wide OB-wick stop makes 1.5R unreachable by construction
       note : Live does not pass atr to size_position(); backtest does. Align that before comparing.
-
-   INVALIDATED  (1)
-      file : services/live_signal.py
-      where: classify_entry_state() (about line 49)
-      find : grep -n "def classify_entry_state" services/live_signal.py
-      try  : Not a strategy fault: price crossed the stop before entry.
 
    COST_GATE  (1)
       file : backtest.py / services/live_signal.py
@@ -46,7 +38,7 @@ D) Where to look (report only, nothing here is applied automatically)
 C) Last bar of the window, per symbol
 
 BTC
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -56,7 +48,7 @@ BTC
   (last bar of window 2026-12-09 18:25:00, 0 setups seen)
 
 ETH
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -66,7 +58,17 @@ ETH
   (last bar of window 2026-12-09 18:25:00, 1 setups seen)
 
 SOL
-  4H Bias            ✅
+  1H Bias            ✅
+  15M Setup          ❌
+  Setup Alive        -
+  Target Reachable   -
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: NO_SETUP
+  (last bar of window 2026-12-09 18:25:00, 0 setups seen)
+
+XRP
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -75,18 +77,8 @@ SOL
   Root cause: NO_SETUP
   (last bar of window 2026-12-09 18:25:00, 1 setups seen)
 
-XRP
-  4H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
-  Target Reachable   -
-  Entry Valid        -
-  Cost Gate          -
-  Root cause: NO_SETUP
-  (last bar of window 2026-12-09 18:25:00, 3 setups seen)
-
 AVAX
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ✅
   Setup Alive        ✅
   5M Quality         ❌
@@ -94,10 +86,10 @@ AVAX
   Entry Valid        -
   Cost Gate          -
   Root cause: WEAK_5M_CONFIRMATION
-  (last bar of window 2026-12-09 18:25:00, 2 setups seen)
+  (last bar of window 2026-12-09 18:25:00, 1 setups seen)
 
 LINK
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -107,7 +99,7 @@ LINK
   (last bar of window 2026-12-09 18:25:00, 1 setups seen)
 
 DOGE
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -117,7 +109,7 @@ DOGE
   (last bar of window 2026-12-09 18:25:00, 1 setups seen)
 
 ADA
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -127,7 +119,7 @@ ADA
   (last bar of window 2026-12-09 18:25:00, 0 setups seen)
 
 DEXE
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -137,7 +129,7 @@ DEXE
   (last bar of window 2026-12-09 18:25:00, 2 setups seen)
 
 BANK
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -147,7 +139,7 @@ BANK
   (last bar of window 2026-12-09 18:25:00, 0 setups seen)
 
 BNB
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ✅
   Setup Alive        ✅
   5M Quality         ❌
@@ -155,10 +147,10 @@ BNB
   Entry Valid        -
   Cost Gate          -
   Root cause: WEAK_5M_CONFIRMATION
-  (last bar of window 2026-12-09 18:25:00, 2 setups seen)
+  (last bar of window 2026-12-09 18:25:00, 1 setups seen)
 
 SUI
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -168,7 +160,7 @@ SUI
   (last bar of window 2026-12-09 18:25:00, 0 setups seen)
 
 HBAR
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -178,7 +170,7 @@ HBAR
   (last bar of window 2026-12-09 18:25:00, 0 setups seen)
 
 LTC
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -188,17 +180,17 @@ LTC
   (last bar of window 2026-12-09 18:25:00, 0 setups seen)
 
 BCH
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-09 18:25:00, 1 setups seen)
+  (last bar of window 2026-12-09 18:25:00, 0 setups seen)
 
 DOT
-  4H Bias            ✅
+  1H Bias            ✅
   15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
@@ -208,14 +200,13 @@ DOT
   (last bar of window 2026-12-09 18:25:00, 1 setups seen)
 
 1000PEPE
-  4H Bias            ✅
-  15M Setup          ✅
-  Setup Alive        ✅
-  5M Quality         ❌
+  1H Bias            ✅
+  15M Setup          ❌
+  Setup Alive        -
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: WEAK_5M_CONFIRMATION
+  Root cause: SETUP_WRONG_WAY
   (last bar of window 2026-12-09 18:25:00, 1 setups seen)
 ```
 

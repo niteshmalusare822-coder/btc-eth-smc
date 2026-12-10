@@ -16,13 +16,13 @@
 
 ## Executive Summary & Latest Pooled Metrics
 - **Total Symbols Usable:** 5
-- **Total Trades Pooled:** 2
-- **Pooled Edge (INR):** 110.0
-- **Standard Error:** 64.8
-- **Sigma (Z-Score):** 1.7
+- **Total Trades Pooled:** 1
+- **Pooled Edge (INR):** 130.3
+- **Standard Error:** 76.1
+- **Sigma (Z-Score):** 1.71
 - **Significant at 95%:** False
-- **Pooled Net PnL (INR):** 123.0
-- **Pooled Profit Factor:** 1.94
+- **Pooled Net PnL (INR):** 254.0
+- **Pooled Profit Factor:** None
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
 
@@ -35,8 +35,6 @@ A relative edge is not enough for production. The strategy is **not considered p
 ## Per-Symbol Performance Table (T-1 trades only)
 | Symbol | Trades (T-1) | Win% | PF | Expectancy (INR) | Random Mean (OOS) | Edge (OOS) | Net PnL (INR) | WF Folds (OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| SOL | 1 | 0.0% | 0.0 | -156.0 | -156.0 | +0.0 | -156.0 | 1/3 |
-| XRP | 1 | 0.0% | 0.0 | -131.0 | -133.8 | +99.0 | -131.0 | 1/3 |
 | AVAX | 1 | 100.0% | n/a | 254.0 | -114.5 | +368.5 | 254.0 | 1/1 |
 
 ---
