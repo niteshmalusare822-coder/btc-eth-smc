@@ -29,7 +29,7 @@ import pandas as pd
 
 # ── Confluence weights. Defaults from the source material, not from fitting ──
 WEIGHTS = {
-    "htf_4h_bias": 2,
+    "htf_1h_bias": 2,
     "htf_1h_bias": 2,
     "daily_location": 2,
     "liquidity_sweep": 2,
