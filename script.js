@@ -92,7 +92,7 @@ function signalTime(s) {
 
 /* A NO_TRADE renders its reason and all available gate state. */
 function renderFlat(s) {
-  const bias = s.htf_bias_4h || "—";
+  const bias = s.htf_bias_1h || "—";
   const trig = s.trigger_5m || "none";
   const cancelled = s.blocker === "FORWARD_ENTRY_NEAR_MISS" ||
     s.blocker === "FORWARD_ENTRY_STALE";
@@ -110,7 +110,7 @@ function renderFlat(s) {
     <span class="act ${statusClass}">${status}</span>
     <div class="px">${px(s.price)}</div>
     <div class="chips">
-      ${chip("4H", bias, bias === "BULLISH" || bias === "BEARISH")}
+      ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
       ${chip("15M", s.setup_15m ? (s.poi_quality || "setup") : "none", !!s.setup_15m)}
       ${chip("5M", trig, trig !== "none" && trig !== "")}
     </div>
@@ -129,7 +129,7 @@ function tpRow(tp) {
 }
 
 function renderSetup(s) {
-  const bias = s.htf_bias_4h || "—";
+  const bias = s.htf_bias_1h || "—";
   // The setup direction is not necessarily the 1H bias (wrong-way setups are
   // displayed as blocked). Never label a setup BUY/SELL using bias alone.
   const rawSide = s.setup_side || s.setup_15m_side || s.side || "";
@@ -155,7 +155,7 @@ function renderSetup(s) {
     <span class="act setup ${dir}">${status}</span>
     <div class="px">${px(s.price)}</div>
     <div class="chips">
-      ${chip("4H", bias, bias === "BULLISH" || bias === "BEARISH")}
+      ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
       ${chip("15M", poi, !!s.setup_15m)}
       ${chip("5M", s.trigger_5m || "informational", false)}
     </div>
