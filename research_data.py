@@ -4,7 +4,7 @@ import data as D
 
 VENUE = "coindcx"
 
-REQUIRED_TFS = ["5m", "15m", "4h"]
+REQUIRED_TFS = ["5m", "15m", "1h"]
 
 
 def load_research(symbol, bars_5m):
@@ -13,7 +13,7 @@ def load_research(symbol, bars_5m):
         return None, meta
 
     # Reject the symbol outright if any required timeframe is missing.
-    # Substituting one timeframe's bars for another (e.g. 4h data into the
+    # Substituting one timeframe's bars for another (e.g. 1h data into the
     # 1h slot, or whatever frame happens to be first into the 5m slot)
     # silently corrupts every downstream POI/retest/trigger calculation
     # without raising an error, so it's not an acceptable fallback here.
