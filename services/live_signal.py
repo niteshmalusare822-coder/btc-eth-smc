@@ -27,7 +27,7 @@ def _base(symbol: str, action: str, reason: str, **extra) -> dict:
         "margin_inr": 0.0, "leverage_used": 0.0, "risk_inr": 0.0,
         "fees_inr": 0.0, "slippage_inr": 0.0, "cost_in_r": None,
         "max_cost_pct": MAX_COST_IN_R * 100.0, "risk_reward": None,
-        "sl_distance_pct": None, "htf_bias_4h": "NEUTRAL", "setup_15m": False,
+        "sl_distance_pct": None, "htf_bias_1h": "NEUTRAL", "setup_15m": False,
         "trigger_5m": "none", "zone": None, "blocker": None, "source": None,
         "last_closed": None, "signal_generated_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -187,11 +187,11 @@ def build_signal(symbol: str) -> dict:
     frames, meta = D.load_mtf(symbol, LIVE_BARS_5M, allow_mixed=False, live=True)
     if frames is None:
         return _base(symbol, "NO_TRADE", (meta or {}).get("error", "No market data"), data_quality=meta or {})
-    if any(tf not in frames or frames[tf] is None or frames[tf].empty for tf in ("5m", "15m", "4h")):
+    if any(tf not in frames or frames[tf] is None or frames[tf].empty for tf in ("5m", "15m", "1h")):
         return _base(symbol, "NO_TRADE", "Required closed timeframe data is unavailable", source=(meta or {}).get("source"), data_quality=meta or {})
 
-    df5, df15, df4h = (frames["5m"], frames["15m"], frames["4h"])
-    ctx = M.build_context(df5, df15, df4h)
+    df5, df15, df1h = (frames["5m"], frames["15m"], frames["1h"])
+    ctx = M.build_context(df5, df15, df1h)
     i = len(df5) - 1
     last_closed = M._ts(df5["ts"]).iat[i]
     bias, trigger, quality = ctx["bias"][i], ctx["trigger"][i], bool(ctx["quality"][i])
@@ -205,7 +205,7 @@ def build_signal(symbol: str) -> dict:
         "NO_TRADE",
         M.BLOCKERS.get(blocker, blocker),
         price=float(df5["close"].iat[i]),
-        htf_bias_4h=str(bias),
+        htf_bias_1h=str(bias),
         trigger_5m=trigger or "none",
         blocker=blocker,
         source=(meta or {}).get("source"),
