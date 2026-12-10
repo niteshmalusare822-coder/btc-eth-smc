@@ -6,8 +6,8 @@
  *
  * Styles are injected from here, so style.css does not need touching either.
  *
- * The strategy uses 4H bias, 15M setup, and 5M entry quality. A setup card
- * reports the actual 15M setup side separately from the 4H directional bias.
+ * The strategy uses 1H bias, 15M setup, and 5M entry quality. A setup card
+ * reports the actual 15M setup side separately from the 1H directional bias.
  */
 
 const API = "https://btc-eth-smc.onrender.com";
@@ -130,7 +130,7 @@ function tpRow(tp) {
 
 function renderSetup(s) {
   const bias = s.htf_bias_4h || "—";
-  // The setup direction is not necessarily the 4H bias (wrong-way setups are
+  // The setup direction is not necessarily the 1H bias (wrong-way setups are
   // displayed as blocked). Never label a setup BUY/SELL using bias alone.
   const rawSide = s.setup_side || s.setup_15m_side || s.side || "";
   const setupSide = String(rawSide).toLowerCase();
@@ -178,7 +178,7 @@ function renderTicket(s) {
     <span class="act ${dir}">${s.action}</span>
     <div class="px">${px(s.price)}</div>
     <div class="chips">
-      ${chip("4H", s.htf_bias_4h, true)}
+      ${chip("1H", s.htf_bias_1h, true)}
       ${chip("15M", s.zone && s.zone.has_fvg ? "OB+FVG" : "OB", true)}
       ${chip("5M(info)", s.trigger_5m, true)}
     </div>
@@ -300,12 +300,12 @@ function armRow(m) {
     <td>${m.median_cost_in_r}</td></tr>`;
 }
 
-/* Fixed multi-timeframe engine: 4H bias, 15M setup, 5M entry. */
+/* Fixed multi-timeframe engine: 1H bias, 15M setup, 5M entry. */
 document.addEventListener("DOMContentLoaded", () => {
   injectCss();
   const tf = document.getElementById("bt-tf");
   if (tf) {
-    tf.innerHTML = `<option>4H bias · 15M setup · 5M entry</option>`;
+    tf.innerHTML = `<option>1H bias · 15M setup · 5M entry</option>`;
     tf.disabled = true;
   }
 
