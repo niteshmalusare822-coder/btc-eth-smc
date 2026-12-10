@@ -29,7 +29,7 @@ def build_report(symbol, bars=None):
         symbol,
         frames["5m"],
         frames["15m"],
-        frames["4h"],
+        frames["1h"],
     )
 
     rep["source"] = meta.get("source")
@@ -53,7 +53,7 @@ def build_trade_log(symbol, limit=150, bars=None):
         symbol,
         frames["5m"],
         frames["15m"],
-        frames["4h"],
+        frames["1h"],
     )
 
     return {
@@ -69,7 +69,7 @@ def probe_data(symbol, bars):
     per_tf = {}
     need = D.required_bars(bars)
 
-    for tf in ("5m", "15m", "4h"):
+    for tf in ("5m", "15m", "1h"):
         t1 = time.time()
         df, meta = D.fetch_ohlcv_history(
             "coindcx",
@@ -152,7 +152,7 @@ def build_diagnostic(symbol, bars):
         symbol,
         frames["5m"],
         frames["15m"],
-        frames["4h"],
+        frames["1h"],
     )
 
     taken = [
@@ -174,7 +174,7 @@ def build_diagnostic(symbol, bars):
         symbol,
         frames["5m"],
         frames["15m"],
-        frames["4h"],
+        frames["1h"],
         taken_trades=taken,
     )
 
@@ -212,7 +212,7 @@ def build_entry_quality(symbol, bars):
         symbol,
         frames["5m"],
         frames["15m"],
-        frames["4h"],
+        frames["1h"],
     )
 
     out["source"] = meta.get("source")
