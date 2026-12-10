@@ -961,7 +961,7 @@ def test_scoring_hard_gates_are_subset_of_old_and_gate():
     import scoring as S
     flags = {"liquidity_sweep": True, "structure_15m": True,
              "confirmation_5m": True, "daily_location": True,
-             "htf_4h_bias": False, "htf_1h_bias": False,
+             "htf_1h_bias": False, "htf_1h_bias": False,
              "displacement_15m": True, "ob_fvg_15m": True,
              "retest_5m": True, "volume": True, "cvd": True,
              "ote_location": True}
