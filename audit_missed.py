@@ -6,7 +6,7 @@ Replays the LIVE gate order bar by bar over the audit window and records the
 first gate that failed, so "NO TRADE" gets a root cause.
 
 Gate order (same as services/live_signal.py build_signal):
-    1. 4H bias            HTF_NEUTRAL
+    1. 1H bias            HTF_NEUTRAL
     2. 15M setup          NO_SETUP / SETUP_WRONG_WAY / AWAITING_RETEST
     3. setup still alive  SETUP_EXPIRED / SETUP_MITIGATED
     4. 5M quality gate    WEAK_5M_CONFIRMATION (only when the gate is enabled)
@@ -51,7 +51,7 @@ from services import live_signal as LS
 IST = timezone(timedelta(hours=5, minutes=30))
 
 STAGES = [
-    ("4H Bias", {"HTF_NEUTRAL"}),
+    ("1H Bias", {"HTF_NEUTRAL"}),
     ("15M Setup", {"NO_SETUP", "SETUP_WRONG_WAY", "AWAITING_RETEST"}),
     ("Setup Alive", {"SETUP_EXPIRED", "SETUP_MITIGATED"}),
     ("5M Quality", {"WEAK_5M_CONFIRMATION"}),
@@ -245,7 +245,7 @@ def audit_symbol(sym, bars, hours=None):
     if frames is None:
         return None, f"{sym}: no data ({(meta or {}).get('error')})"
 
-    df5, df15, df4 = frames["5m"], frames["15m"], frames["4h"]
+    df5, df15, df4 = frames["5m"], frames["15m"], frames["1h"]
     ctx = M.build_context(df5, df15, df4)
     ts_all = M._ts(df5["ts"])
 
