@@ -1494,8 +1494,10 @@ def test_ob_without_same_bos_fvg_is_not_tradeable(frames):
 
 
 def test_tradeable_setups_are_the_ob_fvg_intersection(frames):
-    _, df15, _ = mtf.find_setups(df15, {**mtf.PARAMS, "poi_sources": ["ob", "fvg"]})
-    assert all(s.poi_quality == "OB+FVG" and s.has_fvg for s in _)
+    _, df15, _ = frames
+    setups, _threshold = mtf.find_setups(
+        df15, {**mtf.PARAMS, "poi_sources": ["ob", "fvg"]})
+    assert all(s.poi_quality == "OB+FVG" and s.has_fvg for s in setups)
 
 
 def test_poi_quality_labels_are_only_ob_plus_fvg(frames):
