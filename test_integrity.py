@@ -1406,27 +1406,14 @@ def test_retest_reduces_or_holds_setup_count(frames):
     assert len(tradeable_on) <= len(off)
 
 
-def test_poi_quality_is_reported_not_enforced(frames):
-    """OB and FVG are parallel POI sources. Quality is reported, not
-    used as an implicit gate."""
+def test_every_tradeable_setup_requires_ob_and_fvg(frames):
+    """Only same-BOS, strictly overlapping OB+FVG confluence is tradeable."""
     _, df15, _ = frames
-
     setups, _ = mtf.find_setups(df15, mtf.PARAMS)
-
-    if not setups:
-        pytest.skip("no setups")
-
-    kinds = {s.poi_quality for s in setups}
-
-    assert kinds <= {"OB", "OB+FVG", "FVG"}
-
-    for s in setups:
-        if s.poi_quality == "OB+FVG":
-            assert s.has_fvg is True
-        elif s.poi_quality == "FVG":
-            assert s.has_fvg is True
-        elif s.poi_quality == "OB":
-            assert s.has_fvg is False
+    for setup in setups:
+        assert setup.poi_quality == "OB+FVG"
+        assert setup.has_fvg is True
+        assert setup.zone_top > setup.zone_bottom
 
 def test_awaiting_retest_has_its_own_blocker_code():
     assert "AWAITING_RETEST" in mtf.BLOCKERS
@@ -1489,40 +1476,34 @@ def test_more_persistence_never_confirms_earlier():
         prev = cur
 
 
-# ═══ POI SOURCES: OB and FVG as PARALLEL paths ═════════════════════════
-def test_poi_sources_default_to_ob_and_fvg():
-    """Current architecture allows OB and FVG as parallel POI paths."""
+# ═══ STRICT OB + FVG CONFLUENCE ═══════════════════════════════════════
+def test_poi_sources_default_include_both_detection_inputs():
     assert mtf.PARAMS["poi_sources"] == ["ob", "fvg"]
 
-def test_fvg_can_be_a_poi_on_its_own(frames):
-    """The architecture branches after structure acceptance: OB POI or FVG
-    POI. Research rejected mandatory OB+FVG overlap, so an FVG left by the
-    displacement leg is a point of interest by itself."""
+
+def test_fvg_cannot_be_a_poi_on_its_own(frames):
     _, df15, _ = frames
     only_fvg, _ = mtf.find_setups(df15, {**mtf.PARAMS, "poi_sources": ["fvg"]})
-    if not only_fvg:
-        pytest.skip("no FVG POIs in this fixture")
-    assert all(s.poi_quality == "FVG" for s in only_fvg)
+    assert only_fvg == []
 
 
-def test_both_paths_is_the_union_not_the_intersection(frames):
-    """Parallel paths, not an AND gate. Enabling both must not produce fewer
-    setups than either alone."""
+def test_ob_without_same_bos_fvg_is_not_tradeable(frames):
     _, df15, _ = frames
-    ob, _ = mtf.find_setups(df15, {**mtf.PARAMS, "poi_sources": ["ob"]})
-    fv, _ = mtf.find_setups(df15, {**mtf.PARAMS, "poi_sources": ["fvg"]})
-    both, _ = mtf.find_setups(df15, {**mtf.PARAMS, "poi_sources": ["ob", "fvg"]})
-    assert len(both) >= len(ob)
-    assert len(both) >= len(fv)
-    assert len(both) <= len(ob) + len(fv), "a POI was counted on both paths"
+    only_ob, _ = mtf.find_setups(df15, {**mtf.PARAMS, "poi_sources": ["ob"]})
+    assert only_ob == []
 
 
-def test_poi_quality_labels_are_distinct(frames):
+def test_tradeable_setups_are_the_ob_fvg_intersection(frames):
+    _, df15, _ = mtf.find_setups(df15, {**mtf.PARAMS, "poi_sources": ["ob", "fvg"]})
+    assert all(s.poi_quality == "OB+FVG" and s.has_fvg for s in _)
+
+
+def test_poi_quality_labels_are_only_ob_plus_fvg(frames):
     _, df15, _ = frames
-    both, _ = mtf.find_setups(df15, {**mtf.PARAMS, "poi_sources": ["ob", "fvg"]})
-    if not both:
-        pytest.skip("no setups")
-    assert {s.poi_quality for s in both} <= {"OB", "OB+FVG", "FVG"}
+    setups, _ = mtf.find_setups(df15, {**mtf.PARAMS, "poi_sources": ["ob", "fvg"]})
+    if not setups:
+        pytest.skip("no overlapping OB+FVG setup in this fixture")
+    assert {s.poi_quality for s in setups} == {"OB+FVG"}
 
 
 def test_fvg_poi_must_come_from_the_breaking_leg(frames):
@@ -1595,3 +1576,34 @@ def test_forward_entry_lifecycle_parity():
     stale.loc[2, "low"] = 102.9
     fill_i, fill_px = B._find_fill(stale, "bull", 100.0, 1, cfg)
     assert fill_i is None and fill_px is None
+
+
+def test_1h_ema_bias_is_neutral_until_ema200_is_ready():
+    df = pd.DataFrame({
+        "ts": pd.date_range("2024-01-01", periods=260, freq="1h"),
+        "close": np.arange(100.0, 360.0),
+    })
+    df["open"] = df["close"] - 0.5
+    df["high"] = df["close"] + 1.0
+    df["low"] = df["close"] - 1.0
+    df["volume"] = 100.0
+    bias = mtf.htf_bias_series(df)["htf_bias"]
+    assert set(bias.iloc[:199]) == {"NEUTRAL"}
+    assert bias.iloc[-1] == "BULLISH"
+
+
+def test_5m_quality_requires_directional_rsi_and_volume():
+    n = 35
+    close = np.arange(100.0, 100.0 + n)
+    df = pd.DataFrame({
+        "ts": pd.date_range("2024-01-01", periods=n, freq="5min"),
+        "open": close - 0.5,
+        "high": close + 1.0,
+        "low": close - 1.0,
+        "close": close,
+        "volume": [100.0] * (n - 1) + [130.0],
+    })
+    bias = np.array(["BULLISH"] * n, dtype=object)
+    quality = mtf.entry_quality_series(df, bias=bias)
+    assert bool(quality[-1]) is True
+    assert bool(mtf.entry_quality_series(df, bias=np.array(["BEARISH"] * n))[-1]) is False
