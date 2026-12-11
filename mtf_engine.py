@@ -144,72 +144,17 @@ def _calibrate(df, p, calib_end=None):
 # 1H BIAS
 # ---------------------------------------------------------------------------
 def htf_bias_series(df_1h, p=None, calib_end=None):
-    """
-    BULLISH / BEARISH / NEUTRAL per 1H bar, causal.
-
-    Direction-first:
-
-        valid bull BOS -> BULLISH
-        valid bear BOS -> BEARISH
-
-    Bias remains in that direction until an opposite valid BOS occurs.
-
-    IMPORTANT:
-    Rolling swing equilibrium is NOT used to turn the structural bias
-    NEUTRAL. NEUTRAL exists only before the first valid BOS.
-    """
-    p = p or PARAMS
-
-    df = poi.add_candle_metrics(df_1h)
-
-    swings = poi.find_swings(
-        df,
-        p["swing_left"],
-        p["swing_right"],
-    )
-
-    thr = _calibrate(df, p, calib_end)
-
-    bos = poi.find_bos(
-        df,
-        swings,
-        body_threshold=thr,
-        require_displacement=True,
-    )
-
-    n = len(df)
-    bias = np.array(["NEUTRAL"] * n, dtype=object)
-
-    # Ignore liquidity sweeps.
-    # Only confirmed/non-sweep BOS events change HTF direction.
-    breaks = [b for b in bos if not b.is_sweep]
-
-    cur = "NEUTRAL"
-    bi = 0
-
-    for i in range(n):
-
-        while bi < len(breaks) and breaks[bi].idx <= i:
-            if breaks[bi].side == "bull":
-                cur = "BULLISH"
-            else:
-                cur = "BEARISH"
-
-            bi += 1
-
-        if cur == "BULLISH":
-            bias[i] = "BULLISH"
-
-        elif cur == "BEARISH":
-            bias[i] = "BEARISH"
-
-        else:
-            bias[i] = "NEUTRAL"
-
-    return pd.DataFrame({
-        "ts": df["ts"].values,
-        "htf_bias": bias,
-    })
+    """Causal EMA bias: close above EMA200 and EMA20>EMA50 is bullish;
+    inverse is bearish; all mixed/insufficient states are neutral."""
+    df = df_1h.copy()
+    close = pd.to_numeric(df["close"], errors="coerce")
+    e20 = close.ewm(span=20, adjust=False, min_periods=20).mean()
+    e50 = close.ewm(span=50, adjust=False, min_periods=50).mean()
+    e200 = close.ewm(span=200, adjust=False, min_periods=200).mean()
+    bull = (close > e200) & (e20 > e50)
+    bear = (close < e200) & (e20 < e50)
+    bias = np.select([bull, bear], ["BULLISH", "BEARISH"], default="NEUTRAL")
+    return pd.DataFrame({"ts": _ts(df["ts"]).values, "htf_bias": bias})
 
 
 # ---------------------------------------------------------------------------
@@ -420,6 +365,23 @@ def find_setups(df_15m, p=None, calib_end=None):
     for i in range(len(df)):
         poi.update_zones(obs, df, i, p.get("kill_on", "full"))
 
+    # Tradeable only when an OB and FVG from the same BOS have strict overlap.
+    ob_fvg_pairs = {}
+    for ob in obs:
+        if ob.kind != "ob":
+            continue
+        bos_idx = ob.meta.get("bos_idx")
+        for fvg in fvgs:
+            if fvg.side != ob.side or fvg.meta.get("from_break_idx") != bos_idx:
+                continue
+            if fvg.confirmed_idx > ob.confirmed_idx:
+                continue
+            top = min(float(ob.top), float(fvg.top))
+            bottom = max(float(ob.bottom), float(fvg.bottom))
+            if top > bottom:
+                ob_fvg_pairs[id(ob)] = (fvg, top, bottom)
+                break
+
     # ── RETEST DETECTION ────────────────────────────────────────────────
     # For each zone, the first bar AT OR AFTER its confirmation where price
     # trades back into the zone. Scanned forward bar by bar from the
@@ -431,71 +393,46 @@ def find_setups(df_15m, p=None, calib_end=None):
         wait = int(p.get("retest_max_wait", 9))
         depth = float(p.get("retest_depth", 0.0))
         for z in obs:
-            span = z.top - z.bottom
-            # depth 0 = the near edge of the zone; higher values demand
-            # deeper penetration. A retest must overlap the actual zone,
-            # not merely gap completely through it.
-            edge = (z.top - span * depth) if z.side == "bull" \
-                else (z.bottom + span * depth)
+            if z.kind != "ob" or id(z) not in ob_fvg_pairs:
+                continue
+            _, zone_top, zone_bottom = ob_fvg_pairs[id(z)]
+            span = zone_top - zone_bottom
+            edge = (zone_top - span * depth) if z.side == "bull" else (zone_bottom + span * depth)
             last = min(z.confirmed_idx + wait, len(df) - 1)
-            # A zone invalidated on bar d cannot be retested on/after d.
             if z.dead_idx is not None:
                 last = min(last, z.dead_idx - 1)
             for j in range(z.confirmed_idx + 1, last + 1):
-                overlaps_zone = (hi_a[j] >= z.bottom and lo_a[j] <= z.top)
-                reaches_depth = (lo_a[j] <= edge) if z.side == "bull" \
-                    else (hi_a[j] >= edge)
+                overlaps_zone = (hi_a[j] >= zone_bottom and lo_a[j] <= zone_top)
+                reaches_depth = (lo_a[j] <= edge) if z.side == "bull" else (hi_a[j] >= edge)
                 if overlaps_zone and reaches_depth:
                     retest_idx[id(z)] = j
                     break
 
     setups = []
     for z in obs:
-        # Confluence is only credited when the FVG belongs to the SAME BOS
-        # event as this OB. A nearby/unrelated gap must not upgrade an OB.
-        if z.kind == "ob":
-            bos_idx = z.meta.get("bos_idx")
-            has_fvg = any(
-                f.meta.get("from_break_idx") == bos_idx
-                and f.confirmed_idx <= z.confirmed_idx
-                and poi.dragon_fruit(z, f)
-                for f in fvgs
-            )
+        pair = ob_fvg_pairs.get(id(z))
+        if z.kind != "ob" or pair is None:
+            continue
+        fvg, zone_top, zone_bottom = pair
+        mode = p.get("ob_entry_mode", "50")
+        if mode in ("zone_edge", "edge", "bottom_top"):
+            entry = zone_bottom if z.side == "bull" else zone_top
         else:
-            has_fvg = False
-        # Canonical execution edge: BUY at POI bottom, SELL at POI top.
-        mode = p.get("ob_entry_mode", "zone_edge")
-        entry = z.entry_at(mode)
+            entry = (zone_top + zone_bottom) / 2.0
         stop = z.stop_at(p.get("stop_buffer_frac", 0.30))
-        # NOT clamped to len(df)-1. Clamping expired every setup near the end
-        # of the frame early: the last 15M bar closes up to 15 minutes before
-        # the last 5M bar, so a fresh setup could be reported expired on the
-        # very bar being judged. Expiry is max_age bars after confirmation,
-        # whether or not the data reaches that far.
         setups.append(Setup(
-            ts=pd.Timestamp(ts[z.formed_idx]),
-            side=z.side,
-            zone_top=z.top, zone_bottom=z.bottom,
-            ote_low=entry, ote_high=entry,
-            entry_level=entry, entry_mode=mode,
-            stop_level=stop,
-            swept=bool(z.meta.get("swept_previous")),
+            ts=pd.Timestamp(ts[z.formed_idx]), side=z.side,
+            zone_top=zone_top, zone_bottom=zone_bottom,
+            ote_low=entry, ote_high=entry, entry_level=entry, entry_mode=mode,
+            stop_level=stop, swept=bool(z.meta.get("swept_previous")),
             imbalance=bool(z.meta.get("imbalance")),
-            # confirmed only once the 15M candle that broke structure CLOSED
             confirmed_ts=pd.Timestamp(ts[z.confirmed_idx]) + bar,
             armed_ts=pd.Timestamp(ts[z.confirmed_idx]) + bar,
-            expires_ts=(pd.Timestamp(ts[z.confirmed_idx])
-                        + bar * (1 + int(p["max_age"]))),
-            has_fvg=has_fvg,
-            poi_quality=("FVG" if z.kind == "fvg"
-                         else "OB+FVG" if has_fvg else "OB"),
-            retest_ts=(pd.Timestamp(ts[retest_idx[id(z)]]) + bar
-                       if id(z) in retest_idx else None),
-            state=("RETESTED" if id(z) in retest_idx
-                   else "WAITING_FOR_RETEST" if p.get("require_retest")
-                   else "READY"),
-            dead_ts=(pd.Timestamp(ts[z.dead_idx]) + bar
-                     if z.dead_idx is not None else None),
+            expires_ts=pd.Timestamp(ts[z.confirmed_idx]) + bar * (1 + int(p["max_age"])),
+            has_fvg=True, poi_quality="OB+FVG",
+            retest_ts=(pd.Timestamp(ts[retest_idx[id(z)]]) + bar if id(z) in retest_idx else None),
+            state=("RETESTED" if id(z) in retest_idx else "WAITING_FOR_RETEST" if p.get("require_retest") else "READY"),
+            dead_ts=(pd.Timestamp(ts[z.dead_idx]) + bar if z.dead_idx is not None else None),
         ))
     setups.sort(key=lambda s: s.confirmed_ts)
     # report the latest usable threshold value, not the whole series
@@ -628,47 +565,30 @@ def trigger_series(df_5m, p=None, calib_end=None):
 # ---------------------------------------------------------------------------
 # 5M ENTRY QUALITY GATE (blocking)
 # ---------------------------------------------------------------------------
-def entry_quality_series(df_5m, p=None):
-    """True on 5M bars that show real conviction, False on wick-pokes/noise.
-
-    Two conditions, both must hold:
-      1. volume on this bar exceeds its 20-bar MA by volume_expansion_min
-      2. the close sits near one extreme of the bar's range (close_ratio_min),
-         ruling out dojis and reversal wicks
-
-    This is read by decide() as an independent, BLOCKING condition on the
-    entry bar — unlike trigger_series, which stays informational by design.
-    Before this existed, nothing in the 15M-setup entry path inspected the
-    5M candle at all.
-
-    Returns a boolean numpy array, one entry per 5M bar. Bars inside the
-    volume-MA warmup window (no finite MA yet) are not penalized.
-    """
+def entry_quality_series(df_5m, p=None, bias=None):
+    """Directional 5M gate: RSI14, expanded volume and candle body direction."""
     p = p or PARAMS
-    vol = df_5m["volume"].to_numpy(dtype=float)
-    vol_ma = pd.Series(vol).rolling(20, min_periods=5).mean().to_numpy()
-
-    o = df_5m["open"].to_numpy(dtype=float)
-    c = df_5m["close"].to_numpy(dtype=float)
-    h = df_5m["high"].to_numpy(dtype=float)
-    lo = df_5m["low"].to_numpy(dtype=float)
-
-    rng = h - lo
-    close_ratio = np.where(rng > 1e-12, (c - lo) / np.maximum(rng, 1e-12), 0.5)
-    # 0 = closed exactly mid-range (doji-like), 1 = closed exactly at an extreme
-    extremity = np.abs(close_ratio - 0.5) * 2.0
-
-    vol_min = float(p.get("volume_expansion_min", 1.2))
-    ext_min = float(p.get("close_ratio_min", 0.5))
-
-    vol_ok = vol > (vol_ma * vol_min)
-    shape_ok = extremity >= ext_min
-
-    ok = vol_ok & shape_ok
-    # no volume MA yet (warmup) -> do not penalize, let the setup/bias gates decide
-    ok = np.where(np.isnan(vol_ma), True, ok)
-
-    return ok
+    close = pd.to_numeric(df_5m["close"], errors="coerce")
+    open_ = pd.to_numeric(df_5m["open"], errors="coerce")
+    volume = pd.to_numeric(df_5m["volume"], errors="coerce")
+    delta = close.diff()
+    gain = delta.clip(lower=0.0).ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    loss = (-delta.clip(upper=0.0)).ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    rs = gain / loss.replace(0.0, np.nan)
+    rsi = 100.0 - 100.0 / (1.0 + rs)
+    rsi = rsi.mask((loss == 0) & (gain > 0), 100.0)
+    rsi = rsi.mask((gain == 0) & (loss > 0), 0.0)
+    vol_ma = volume.shift(1).rolling(20, min_periods=20).mean()
+    vol_ok = volume > vol_ma * float(p.get("volume_expansion_min", 1.2))
+    bull = (close > open_) & (rsi > 50.0) & vol_ok
+    bear = (close < open_) & (rsi < 50.0) & vol_ok
+    if bias is None:
+        return np.zeros(len(df_5m), dtype=bool)
+    bias = np.asarray(bias, dtype=object)
+    if len(bias) != len(df_5m):
+        raise ValueError("bias must align one-to-one with df_5m")
+    valid = rsi.notna().to_numpy() & vol_ma.notna().to_numpy()
+    return valid & (((bias == "BULLISH") & bull.to_numpy()) | ((bias == "BEARISH") & bear.to_numpy()))
 
 
 # ---------------------------------------------------------------------------
@@ -824,10 +744,9 @@ def build_context(df_5m, df_15m, df_1h, p=None, calib_end=None):
     regime_df = htf_regime_series(df_1h, p, calib_end)   # 🔥 नवीन
     setups, thr15 = find_setups(df_15m, p, calib_end)
     trig = trigger_series(df_5m, p, calib_end)
-    quality = entry_quality_series(df_5m, p)
-
     bias_on_5m = align_htf(df_5m, bias_df, "1h", "htf_bias")
-    regime_on_5m = align_htf(df_5m, regime_df, "1h", "htf_regime")  # 🔥 नवीन
+    regime_on_5m = align_htf(df_5m, regime_df, "1h", "htf_regime")
+    quality = entry_quality_series(df_5m, p, bias=bias_on_5m)
 
     swings_15m = poi.find_swings(df_15m, p["swing_left"], p["swing_right"])
 
