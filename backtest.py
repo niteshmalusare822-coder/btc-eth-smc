@@ -590,7 +590,7 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
             gates["signals_generated"] += 1
             bias_s, setup_s, trig_s = ctx["bias"][i], \
                 ("OB+FVG" if s.has_fvg else "OB"), ctx["trigger"][i]
-            reason_s = f"1H {bias_s} + 15M {setup_s} after sweep + 5M {trig_s}"
+            reason_s = f"1H {bias_s} + 15M {setup_s} after confirmed BOS + 5M RSI/volume {trig_s}"
         else:  # smc: 15M setup only, no 1H bias gate and no 5M trigger gate
             live = mtf.active_setups_at(ctx["setups"], ts)
             if not live:
@@ -629,7 +629,7 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
                                   "liquidity_sweep": bool(s.swept),
                                   "ob_fvg_15m": bool(s.has_fvg),
                                   "imbalance": bool(s.imbalance),
-                                  "confirmation_5m": False,
+                                  "confirmation_5m": bool(arm == "smc_mtf"),
                               },
                               structure_targets=structure_targets)
         if tr:
