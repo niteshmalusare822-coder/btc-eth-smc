@@ -980,7 +980,7 @@ def test_describe_names_what_was_missing():
     d = S.describe(*S.score_setup(flags))
     assert d["blocker"] == "WRONG_SIDE_OF_DAILY_MID"
     assert "daily_location" in d["absent"]
-    assert d["max_score"] == 18
+    assert d["max_score"] == 16
 
 
 # ═══ MFE / MAE AND TIMEOUT DIAGNOSIS ═══════════════════════════════════
@@ -1319,9 +1319,9 @@ def test_confirmation_delays_when_the_zone_is_tradeable(frames):
     assert checked > 0, "no comparable setups found"
 
 
-def test_structure_confirmation_is_optional_by_default():
-    """Structure confirmation remains an optional tested gate, not a hidden default."""
-    assert mtf.PARAMS["require_structure_confirmation"] is False
+def test_structure_confirmation_is_enabled_by_default():
+    """The canonical strategy requires a confirmed 15M structure break."""
+    assert mtf.PARAMS["require_structure_confirmation"] is True
 
 
 def test_order_block_still_comes_from_the_break_bar(frames):
@@ -1338,9 +1338,9 @@ def test_order_block_still_comes_from_the_break_bar(frames):
 
 
 # ═══ RETEST STATE MACHINE (research architecture) ══════════════════════
-def test_retest_is_optional_by_default():
-    """Retest behavior is explicit and disabled in the canonical baseline."""
-    assert mtf.PARAMS["require_retest"] is False
+def test_retest_is_enabled_by_default():
+    """A POI is not tradeable until price returns to the confluence zone."""
+    assert mtf.PARAMS["require_retest"] is True
 
 def test_poi_without_retest_is_not_tradeable(frames):
     """Creating a POI is not an entry. Until price returns to the zone the
@@ -1547,10 +1547,10 @@ def test_ob_fvg_use_same_zone_edge_entry():
 def test_forward_entry_lifecycle_parity():
     df = pd.DataFrame({
         "ts": pd.date_range("2024-01-01", periods=5, freq="5min"),
-        "open": [105, 105, 103, 104, 100],
-        "high": [106, 106, 106, 105, 101],
-        "low":  [104, 104, 102.8, 103, 99],
-        "close": [105, 105, 104, 104, 100],
+        "open": [105, 101.5, 100.5, 104, 100],
+        "high": [106, 102.0, 100.8, 105, 101],
+        "low":  [104, 101.0, 100.2, 103, 99],
+        "close": [105, 101.5, 100.6, 104, 100],
         "volume": [1, 1, 1, 1, 1],
     })
     cfg = {
