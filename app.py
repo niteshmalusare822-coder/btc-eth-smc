@@ -27,6 +27,7 @@ endpoint. Signal logic in services/ is not touched; /api/signal and
 """
 import json
 import os
+import pandas as pd
 import threading
 import time
 import traceback
@@ -78,6 +79,84 @@ def cached(key, ttl, fn):
     with _lock:
         _cache[key] = (now, val)
     return val, False
+
+
+
+
+def _find_entry_touch(df, setup, side, entry):
+    """Return whether an armed limit entry was touched by an eligible candle.
+
+    Candle timestamps represent candle opens. A candle is eligible only when
+    its close reaches the setup's armed/confirmed timestamp, so the candle
+    that creates the setup cannot be counted as an earlier fill.
+    """
+    if df is None or df.empty or "ts" not in df.columns:
+        return False, None, None
+
+    armed_ts = getattr(setup, "armed_ts", None)
+    if armed_ts is None:
+        armed_ts = getattr(setup, "confirmed_ts", None)
+    if armed_ts is None:
+        return False, None, None
+
+    ts = pd.to_datetime(df["ts"], errors="coerce")
+    valid_ts = ts.dropna()
+    if len(valid_ts) < 1:
+        return False, None, None
+
+    if len(valid_ts) > 1:
+        deltas = valid_ts.sort_values().diff().dropna()
+        deltas = deltas[deltas > pd.Timedelta(0)]
+        bar_duration = deltas.median() if not deltas.empty else pd.Timedelta(0)
+    else:
+        bar_duration = pd.Timedelta(0)
+
+    armed_ts = pd.to_datetime(armed_ts)
+    candle_close_ts = ts + bar_duration
+    eligible = candle_close_ts >= armed_ts
+
+    dead_ts = getattr(setup, "dead_ts", None)
+    if dead_ts is not None:
+        dead_ts = pd.to_datetime(dead_ts)
+        eligible &= ts <= dead_ts
+
+    side = str(side).lower()
+    if side in ("bull", "buy", "long"):
+        if "low" not in df.columns:
+            return False, None, None
+        touched = pd.to_numeric(df["low"], errors="coerce") <= float(entry)
+    elif side in ("bear", "sell", "short"):
+        if "high" not in df.columns:
+            return False, None, None
+        touched = pd.to_numeric(df["high"], errors="coerce") >= float(entry)
+    else:
+        return False, None, None
+
+    matches = (eligible & touched).fillna(False)
+    positions = [i for i, matched in enumerate(matches.tolist()) if matched]
+    if not positions:
+        return False, None, None
+
+    i = positions[0]
+    return True, ts.iloc[i], i
+
+
+def _forward_entry_near_miss(df, setup, side, entry, stop, current_price):
+    """Cancel a limit setup only after its entry was touched and then rejected."""
+    touched, _, _ = _find_entry_touch(df, setup, side, entry)
+    risk = abs(float(entry) - float(stop))
+    side = str(side).lower()
+
+    if side in ("bull", "buy", "long"):
+        cancel_level = float(entry) + 0.75 * risk
+        cancelled = touched and current_price is not None and float(current_price) >= cancel_level
+    elif side in ("bear", "sell", "short"):
+        cancel_level = float(entry) - 0.75 * risk
+        cancelled = touched and current_price is not None and float(current_price) <= cancel_level
+    else:
+        return False, None
+
+    return bool(cancelled), cancel_level
 
 
 # ---------------------------------------------------------------------------
@@ -504,9 +583,8 @@ def root():
                                   "/api/entry-quality/<symbol>"]})
 
 
-# Start the websocket thread as soon as the app is imported by gunicorn.
-# start_live_ws_once() is guarded, so calling it again is harmless.
-start_live_ws_once()
+# WebSocket startup is lazy: /api/live-prices starts it on demand.
+# Do not start background network threads when tests or tools import app.py.
 
 
 if __name__ == "__main__":
