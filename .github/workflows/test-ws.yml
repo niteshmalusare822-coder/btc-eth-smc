@@ -1,55 +1,172 @@
+
 name: test-coindcx-websocket-and-audit
 
 on:
   workflow_dispatch:
+
   push:
-    branches: [ main ]
+    branches: [main]
+
   schedule:
-    - cron: '30 3 * * *'   # दररोज सकाळी 9:00 AM IST (03:30 UTC)
+    - cron: '30 3 * * *' # Daily 9:00 AM IST
 
 permissions:
   contents: write
+
+concurrency:
+  group: coindcx-websocket-audit-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 330
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+    steps:
+      # 1. Checkout repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # 2. Setup Python
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
-      - name: Install deps
-        run: pip install "python-socketio==4.6.1" "python-engineio==3.14.2" websocket-client pandas numpy requests ccxt
+      # 3. Install dependencies
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install \
+            "python-socketio==4.6.1" \
+            "python-engineio==3.14.2" \
+            websocket-client \
+            pandas numpy requests ccxt
 
-      - name: Run test (auto-stop after 90s)
-        run: timeout 90 python3 -u test_ws.py || true
+      # 4. WebSocket live test
+      - name: Run WebSocket test (90 seconds)
+        shell: bash
+        run: |
+          set +e
 
-      - name: Run Data Collection & Generate Latest Audit Report
-        run: python3 -u collect.py --symbols BTC,ETH,SOL,XRP,AVAX,LINK,DOGE,ADA,DEXE,BANK,BNB,SUI,HBAR,LTC,BCH,DOT,1000PEPE --bars 10000
+          timeout --signal=TERM --kill-after=10s 90s \
+            python3 -u test_ws.py 2>&1 | tee websocket.log
 
-      - name: Generate Missed Trade Audit (same day window as the audit report)
-        continue-on-error: true
-        run: python3 -u audit_missed.py --symbols BTC,ETH,SOL,XRP,AVAX,LINK,DOGE,ADA,DEXE,BANK,BNB,SUI,HBAR,LTC,BCH,DOT,1000PEPE --bars 10000 2>&1 | tee missed_audit.log
+          rc=${PIPESTATUS[0]}
+          set -e
 
-      - name: Show Missed Trade Audit result
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
+            echo "FAIL: WebSocket test exited with code $rc"
+            exit 1
+          fi
+
+          if ! grep -Fq "Engine.IO connection established" websocket.log; then
+            echo "FAIL: Engine.IO connection not established"
+            exit 1
+          fi
+
+          if ! grep -Fq "Namespace / is connected" websocket.log; then
+            echo "FAIL: WebSocket namespace not connected"
+            exit 1
+          fi
+
+          if ! grep -Eiq 'new-trade|trade|candlestick' websocket.log; then
+            echo "FAIL: No trade or candlestick event detected"
+            exit 1
+          fi
+
+          echo "PASS: WebSocket connection and market event detected"
+
+      # 5. Collect market data and generate audit
+      - name: Run Data Collection and Generate Audit
+        run: |
+          python3 -u collect.py \
+            --symbols BTC,ETH,SOL,XRP,AVAX,LINK,DOGE,ADA,DEXE,BANK,BNB,SUI,HBAR,LTC,BCH,DOT,1000PEPE \
+            --bars 10000
+
+          test -s AUDIT_ENHANCEMENTS.md || {
+            echo "FAIL: AUDIT_ENHANCEMENTS.md missing or empty"
+            exit 1
+          }
+
+      # 6. Generate missed trade audit
+      - name: Generate Missed Trade Audit
+        shell: bash
+        run: |
+          set -o pipefail
+
+          python3 -u audit_missed.py \
+            --symbols BTC,ETH,SOL,XRP,AVAX,LINK,DOGE,ADA,DEXE,BANK,BNB,SUI,HBAR,LTC,BCH,DOT,1000PEPE \
+            --bars 10000 2>&1 | tee missed_audit.log
+
+          test -s MISSED_TRADE_AUDIT.md || {
+            echo "FAIL: MISSED_TRADE_AUDIT.md missing or empty"
+            exit 1
+          }
+
+      # 7. Show audit result
+      - name: Show Missed Trade Audit Result
         if: always()
         run: |
-          ls -l MISSED_TRADE_AUDIT.md || echo "MISSED_TRADE_AUDIT.md not found"
-          head -40 MISSED_TRADE_AUDIT.md || true
+          echo "===== MISSED TRADE AUDIT ====="
 
+          if [ -f MISSED_TRADE_AUDIT.md ]; then
+            ls -lh MISSED_TRADE_AUDIT.md
+            head -40 MISSED_TRADE_AUDIT.md
+          else
+            echo "MISSED_TRADE_AUDIT.md not found"
+          fi
+
+          echo "===== WEBSOCKET LOG ====="
+
+          if [ -f websocket.log ]; then
+            tail -50 websocket.log
+          fi
+
+      # 8. Cost breakdown validation
       - name: Cost Breakdown Check
-        run: python3 cost_breakdown.py
-
-      - name: Commit and Push Updated Audit Reports
         run: |
-          git config --global user.name "GitHub Action Bot"
-          git config --global user.email "action@github.com"
+          python3 -u cost_breakdown.py
+
+      # 9. Upload diagnostic logs
+      - name: Upload Test Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coindcx-audit-logs-${{ github.run_number }}
+          path: |
+            websocket.log
+            missed_audit.log
+            AUDIT_ENHANCEMENTS.md
+            MISSED_TRADE_AUDIT.md
+          if-no-files-found: warn
+          retention-days: 14
+
+      # 10. Commit and push audit reports
+      - name: Commit and Push Updated Audit Reports
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config user.name "GitHub Action Bot"
+          git config user.email "action@github.com"
+
           git add AUDIT_ENHANCEMENTS.md
-          if [ -f MISSED_TRADE_AUDIT.md ]; then git add MISSED_TRADE_AUDIT.md; fi
-          git diff --cached --quiet && echo "No changes to commit" && exit 0
-          git commit -m "Auto-update AUDIT_ENHANCEMENTS.md and MISSED_TRADE_AUDIT.md [skip ci]"
-          git pull --rebase origin main
-          git push
+          git add MISSED_TRADE_AUDIT.md
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -m \
+            "Auto-update SMC audit reports [skip ci]"
+
+          git fetch origin main
+          git rebase origin/main
+
+          git push origin HEAD:main
