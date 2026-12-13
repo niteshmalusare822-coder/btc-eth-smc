@@ -1,12 +1,18 @@
-
+ 
 import socketio
 import threading
 import time
 import sys
-import signal
 
 URL = "wss://stream.coindcx.com"
 TEST_DURATION = 90
+
+CHANNELS = [
+    "B-BTC_USDT_1m-futures",
+    "B-BTC_USDT@trades-futures",
+    "B-ETH_USDT_1m-futures",
+    "B-ETH_USDT@trades-futures",
+]
 
 sio = socketio.Client(
     logger=True,
@@ -26,19 +32,31 @@ counts = {
 }
 
 lock = threading.Lock()
-test_finished = threading.Event()
+test_timer = None
 
 
 def inspect_payload(response):
-    """Identify BTC/ETH when symbol information exists in payload."""
-    text = str(response).upper()
+    """Identify BTC/ETH from available payload information."""
 
-    if "BTC" in text:
-        counts["btc_events"] += 1
-    elif "ETH" in text:
-        counts["eth_events"] += 1
-    else:
-        counts["unidentified_events"] += 1
+    payload_text = str(response).upper()
+
+    if "BTC" in payload_text:
+        return "btc_events"
+
+    if "ETH" in payload_text:
+        return "eth_events"
+
+    return "unidentified_events"
+
+
+def record_event(event_type, response):
+    """Safely update event counters."""
+
+    symbol_key = inspect_payload(response)
+
+    with lock:
+        counts[event_type] += 1
+        counts[symbol_key] += 1
 
 
 @sio.event
@@ -46,39 +64,44 @@ def connect():
     with lock:
         counts["connected"] += 1
 
-    print("PASS: Engine.IO connection established", flush=True)
-    print("PASS: Namespace / is connected", flush=True)
+    print("\nPASS: Engine.IO connection established", flush=True)
+    print("PASS: Socket.IO namespace connected", flush=True)
 
-    channels = [
-        "B-BTC_USDT_1m-futures",
-        "B-BTC_USDT@trades-futures",
-        "B-ETH_USDT_1m-futures",
-        "B-ETH_USDT@trades-futures",
-    ]
+    print("\n>>> Joining BTC and ETH Futures channels", flush=True)
 
-    print(">>> Joining BTC and ETH channels", flush=True)
+    for channel in CHANNELS:
+        try:
+            sio.emit("join", {"channelName": channel})
+            print(f">>> JOIN SENT: {channel}", flush=True)
 
-    for channel in channels:
-        sio.emit("join", {"channelName": channel})
-        print(f">>> JOIN SENT: {channel}", flush=True)
+        except Exception as exc:
+            with lock:
+                counts["errors"] += 1
+
+            print(
+                f"FAIL: Subscription emit error for {channel}: {exc}",
+                flush=True
+            )
 
 
 @sio.on("candlestick")
 def on_candle(response):
-    with lock:
-        counts["candlestick"] += 1
-        inspect_payload(response)
+    record_event("candlestick", response)
 
-    print(f">>> CANDLESTICK: {response}", flush=True)
+    print(
+        f">>> CANDLESTICK EVENT: {response}",
+        flush=True
+    )
 
 
 @sio.on("new-trade")
 def on_trade(response):
-    with lock:
-        counts["trade"] += 1
-        inspect_payload(response)
+    record_event("trade", response)
 
-    print(f">>> TRADE: {response}", flush=True)
+    print(
+        f">>> TRADE EVENT: {response}",
+        flush=True
+    )
 
 
 @sio.event
@@ -86,7 +109,10 @@ def connect_error(data):
     with lock:
         counts["errors"] += 1
 
-    print(f"FAIL: Connection error: {data}", flush=True)
+    print(
+        f"FAIL: Connection error: {data}",
+        flush=True
+    )
 
 
 @sio.event
@@ -94,12 +120,17 @@ def disconnect():
     with lock:
         counts["disconnect"] += 1
 
-    print(">>> WebSocket disconnected", flush=True)
+    print(
+        ">>> WebSocket disconnected",
+        flush=True
+    )
 
 
 def stop_test():
-    print("\n>>> 90-second test window completed", flush=True)
-    test_finished.set()
+    print(
+        "\n>>> 90-second test window completed",
+        flush=True
+    )
 
     if sio.connected:
         sio.disconnect()
@@ -108,52 +139,85 @@ def stop_test():
 def print_summary():
     print("\n========== WEBSOCKET TEST SUMMARY ==========")
 
-    for key, value in counts.items():
+    with lock:
+        snapshot = counts.copy()
+
+    for key, value in snapshot.items():
         print(f"{key}: {value}")
 
     print("============================================")
 
+    return snapshot
+
 
 def main():
-    timer = threading.Timer(TEST_DURATION, stop_test)
-    timer.daemon = True
-    timer.start()
+    global test_timer
 
     try:
-        print(">>> Connecting to CoinDCX Futures WebSocket")
+        print(
+            ">>> Connecting to CoinDCX Futures WebSocket",
+            flush=True
+        )
 
         sio.connect(
             URL,
-            transports=["websocket"],
-            wait_timeout=20
+            transports=["websocket"]
         )
 
-        if sio.connected:
-            sio.wait()
+        if not sio.connected:
+            raise RuntimeError(
+                "Socket.IO connection was not established"
+            )
+
+        print(
+            f"\n>>> Starting {TEST_DURATION}-second validation",
+            flush=True
+        )
+
+        test_timer = threading.Timer(
+            TEST_DURATION,
+            stop_test
+        )
+
+        test_timer.daemon = True
+        test_timer.start()
+
+        sio.wait()
 
     except Exception as exc:
         with lock:
             counts["errors"] += 1
 
-        print(f"FAIL: WebSocket exception: {exc}", flush=True)
+        print(
+            f"FAIL: WebSocket exception: {exc}",
+            flush=True
+        )
 
     finally:
-        timer.cancel()
+        if test_timer is not None:
+            test_timer.cancel()
 
         if sio.connected:
             sio.disconnect()
 
-        print_summary()
+        snapshot = print_summary()
 
     if (
-        counts["connected"] < 1
-        or counts["trade"] < 1
-        or counts["candlestick"] < 1
+        snapshot["connected"] < 1
+        or snapshot["trade"] < 1
+        or snapshot["candlestick"] < 1
     ):
-        print("FAIL: WebSocket validation failed")
+        print(
+            "\nFAIL: WebSocket validation failed",
+            flush=True
+        )
         sys.exit(1)
 
-    print("PASS: WebSocket trade and candle events verified")
+    print(
+        "\nPASS: WebSocket trade and candle events received",
+        flush=True
+    )
+
     sys.exit(0)
 
 
