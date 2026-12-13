@@ -8,20 +8,20 @@
 A) Unique setups by final outcome (what actually happened to each setup)
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
-    3801  NO_SETUP
-    1020  HTF_NEUTRAL
+    3963  NO_SETUP
+     858  HTF_NEUTRAL
       71  SETUP_WRONG_WAY
        4  WEAK_5M_CONFIRMATION
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   NO_SETUP  (3801)
+   NO_SETUP  (3963)
       file : mtf_engine.py
       where: find_setups()
       find : grep -n "def find_setups" mtf_engine.py
       try  : Normal when the market has not produced a displacement. Not a fault.
 
-   HTF_NEUTRAL  (1020)
+   HTF_NEUTRAL  (858)
       file : mtf_engine.py
       where: htf_bias_series()
       find : grep -n "def htf_bias_series" mtf_engine.py
@@ -192,14 +192,14 @@ BCH
   (last bar of window 2026-12-12 18:25:00, 0 setups seen)
 
 DOT
-  1H Bias            ❌
-  15M Setup          -
+  1H Bias            ✅
+  15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: HTF_NEUTRAL
-  (last bar of window 2026-12-12 18:25:00, 0 setups seen)
+  Root cause: NO_SETUP
+  (last bar of window 2026-12-13 18:25:00, 0 setups seen)
 
 1000PEPE
   1H Bias            ✅
@@ -209,7 +209,7 @@ DOT
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-12 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-13 18:25:00, 0 setups seen)
 ```
 
 > This shows WHICH gate blocked a trade, not whether the gate was wrong. A gate is only relaxed after out-of-sample evidence.
