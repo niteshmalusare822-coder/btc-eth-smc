@@ -51,7 +51,7 @@ PARAMS = {
     "body_pct": 0.85,        # calibration quantile, not a hand-picked constant
     "max_age": int(os.environ.get("MAX_AGE_BARS", 24)),   # 15M bars a zone stays valid (8 = ~2h15m)
     "sweep_window": 24,      # bars allowed between the sweep and the BOS
-    "require_liquidity_sweep": True,  # sweep is quality/context, not a mandatory POI gate
+    "require_liquidity_sweep": False,  # sweep is quality/context, not a mandatory POI gate
     # OB entry model from the source material: "wick", "body" or "50".
     # OTE is a different school's entry and is no longer used for order blocks.
     "ob_entry_mode": "50",  # "zone_edge" ऐवजी "50" करा
@@ -72,7 +72,7 @@ PARAMS = {
     #
     # OFF by default. Turning it on must be justified out of sample against
     # the unchanged baseline, not assumed.
-    "require_structure_confirmation": True,
+    "require_structure_confirmation": False,
     "confirm_bars": 1,          # closed 15M candles the shift must survive
     "confirm_max_wait": 8,     # bars allowed to complete confirmation
 
@@ -116,7 +116,7 @@ PARAMS = {
     # range the zones mitigate or expire — which is what the audit
     # reports as SETUP_MITIGATED and SETUP_EXPIRED. Turning this on
     # must be justified out of sample, not assumed.
-    "require_trending_regime": True,   # 🔥 A/B flag; OFF by default
+    "require_trending_regime": False,  # A/B flag; OFF until OOS evidence supports it
     "regime_lookback": 20,              # 1H bars in the compression box
     "regime_compression_ratio": 2.5,    # box > ratio × ATR => TRENDING
 }
