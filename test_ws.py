@@ -124,9 +124,8 @@ def main():
 
         sio.connect(
             URL,
-            transports=["websocket"],
-            wait_timeout=20
-        )
+            transports=["websocket"]
+)
 
         if sio.connected:
             sio.wait()
