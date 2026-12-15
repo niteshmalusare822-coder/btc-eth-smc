@@ -11,7 +11,7 @@
 - **Backtest max cost gate:** 0.75R
 - **1H bias / 15M setup / 5M trigger:** trigger is informational; 5M quality blocks only when explicitly enabled
 - **Retest requirement:** True
-- **Structure confirmation:** False
+- **Structure confirmation:** True
 - **Entry model:** `limit_ote` at the canonical POI edge
 
 ## Executive Summary & Latest Pooled Metrics
