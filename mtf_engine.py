@@ -46,15 +46,15 @@ import poi_factors as poi
 TF_MINUTES = {"5m": 5, "15m": 15, "1h": 60}
 
 PARAMS = {
-    "swing_left": 1,
-    "swing_right": 1,
+    "swing_left": 2,
+    "swing_right": 2,
     "body_pct": 0.85,        # calibration quantile, not a hand-picked constant
     "max_age": int(os.environ.get("MAX_AGE_BARS", 24)),   # 15M bars a zone stays valid (8 = ~2h15m)
     "sweep_window": 24,      # bars allowed between the sweep and the BOS
-    "require_liquidity_sweep": False,  # sweep is quality/context, not a mandatory POI gate
+    "require_liquidity_sweep": True,  # sweep is quality/context, not a mandatory POI gate
     # OB entry model from the source material: "wick", "body" or "50".
     # OTE is a different school's entry and is no longer used for order blocks.
-    "ob_entry_mode": "50",  # "zone_edge" ऐवजी "50" करा
+    "ob_entry_mode": "10",  # "zone_edge" ऐवजी "50" करा
     "require_ob_sweep": False,        # the OB candle must take prior liquidity
     "require_ob_imbalance": False,    # a gap must sit next to the OB
     "imbalance_window": 3,
@@ -72,7 +72,7 @@ PARAMS = {
     #
     # OFF by default. Turning it on must be justified out of sample against
     # the unchanged baseline, not assumed.
-    "require_structure_confirmation": False,
+    "require_structure_confirmation": True,
     "confirm_bars": 1,          # closed 15M candles the shift must survive
     "confirm_max_wait": 8,     # bars allowed to complete confirmation
 
@@ -83,7 +83,7 @@ PARAMS = {
     # not what the setup describes.
     "require_retest": True,
     "retest_max_wait": 9,      # bars a POI waits to be retested before expiry
-    "retest_depth": 0.0,        # 0 = touching the zone edge counts as a retest
+    "retest_depth": 0.25,        # 0 = touching the zone edge counts as a retest
 
     # ── POI SOURCES ────────────────────────────────────────────────────
     # The architecture has two PARALLEL paths after structure acceptance:
@@ -244,7 +244,7 @@ def find_setups(df_15m, p=None, calib_end=None):
     during clean displacement moves where price never produces the exact
     sweep+BOS sequence.
 
-    If require_liquidity_sweep=True, the stricter sweep->BOS path is restored.
+    If require_liquidity_sweep=True, the sweep->BOS path is restored.
     """
     p = p or PARAMS
     df = poi.add_candle_metrics(df_15m)
@@ -256,7 +256,7 @@ def find_setups(df_15m, p=None, calib_end=None):
     sweeps = [b for b in bos if b.is_sweep]
 
     kept = []
-    require_sweep = bool(p.get("require_liquidity_sweep", False))
+    require_sweep = bool(p.get("require_liquidity_sweep", True))
     for b in breaks:
         want = "bear" if b.side == "bull" else "bull"
         swept = any(
@@ -270,8 +270,8 @@ def find_setups(df_15m, p=None, calib_end=None):
     if p.get("require_structure_confirmation"):
         kept, confirm_at = _confirm_structure(df, kept, swings, p)
 
-    use_ob = "ob" in p.get("poi_sources", ["ob"])
-    use_fvg = "fvg" in p.get("poi_sources", ["ob"])
+    use_ob = "ob" in p.get("poi_sources", ["ob", "fvg"])
+    use_fvg = "fvg" in p.get("poi_sources", ["ob", "fvg")
 
     obs = poi.find_order_blocks(
         df, kept,
@@ -286,8 +286,8 @@ def find_setups(df_15m, p=None, calib_end=None):
     # they have no confirmed BOS lineage and would bypass the acceptance gate.
     # The legacy flag remains readable for compatibility, but cannot override
     # strict mode while structure confirmation is required.
-    strict_structure = bool(p.get("require_structure_confirmation", True))
-    allow_early_poi = bool(p.get("early_poi", False)) and not strict_structure
+    structure = bool(p.get("require_structure_confirmation", True))
+    allow_early_poi = bool(p.get("early_poi", False)) 
     if allow_early_poi:
         early = poi.find_displacement_pois(df, body_threshold=thr)
         if not use_ob:
@@ -391,7 +391,7 @@ def find_setups(df_15m, p=None, calib_end=None):
         hi_a = df["high"].to_numpy()
         lo_a = df["low"].to_numpy()
         wait = int(p.get("retest_max_wait", 9))
-        depth = float(p.get("retest_depth", 0.0))
+        depth = float(p.get("retest_depth", 0.25))
         for z in obs:
             if z.kind != "ob" or id(z) not in ob_fvg_pairs:
                 continue
@@ -414,7 +414,7 @@ def find_setups(df_15m, p=None, calib_end=None):
         if z.kind != "ob" or pair is None:
             continue
         fvg, zone_top, zone_bottom = pair
-        mode = p.get("ob_entry_mode", "50")
+        mode = p.get("ob_entry_mode", "10")
         if mode in ("zone_edge", "edge", "bottom_top"):
             entry = zone_bottom if z.side == "bull" else zone_top
         else:
@@ -469,7 +469,7 @@ def _confirm_structure(df, breaks, swings, p):
     lows = df["low"].to_numpy()
     closes = df["close"].to_numpy()
     n = len(df)
-    need = int(p.get("confirm_bars", 2))
+    need = int(p.get("confirm_bars", 1))
     wait = int(p.get("confirm_max_wait", 12))
 
     kept, at = [], {}
@@ -493,7 +493,7 @@ def _confirm_structure(df, breaks, swings, p):
             # PERSISTENCE COUNTING. confirm_bars means N closed bars AFTER the
             # shift completes, not including the bar that completed it. The
             # earlier version counted the completing candle itself, so
-            # confirm_bars=2 was really demanding one bar of persistence.
+            # confirm_bars=1 was really demanding one bar of persistence.
             if shift_at is not None:
                 if j - shift_at >= need:
                     done = j
