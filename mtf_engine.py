@@ -271,7 +271,7 @@ def find_setups(df_15m, p=None, calib_end=None):
         kept, confirm_at = _confirm_structure(df, kept, swings, p)
 
     use_ob = "ob" in p.get("poi_sources", ["ob", "fvg"])
-    use_fvg = "fvg" in p.get("poi_sources", ["ob", "fvg")
+    use_fvg = "fvg" in p.get("poi_sources", ["ob", "fvg"])
 
     obs = poi.find_order_blocks(
         df, kept,
