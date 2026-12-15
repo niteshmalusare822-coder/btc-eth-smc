@@ -169,8 +169,8 @@ def update_markdown_report(pool, rows):
 - **Risk cap:** Rs.{Risk.MAX_RISK_INR:.0f} inclusive of fees and slippage
 - **Backtest max cost gate:** {B.DEFAULT_CFG.get('max_cost_in_r', 0.75):.2f}R
 - **1H bias / 15M setup / 5M trigger:** trigger is informational; 5M quality blocks only when explicitly enabled
-- **Retest requirement:** {bool(M.PARAMS.get('require_retest', False))}
-- **Structure confirmation:** {bool(M.PARAMS.get('require_structure_confirmation', False))}
+- **Retest requirement:** {bool(M.PARAMS.get('require_retest', True))}
+- **Structure confirmation:** {bool(M.PARAMS.get('require_structure_confirmation', True))}
 - **Entry model:** `{B.DEFAULT_CFG.get('entry_model')}` at the canonical POI edge
 
 ## Executive Summary & Latest Pooled Metrics
@@ -239,7 +239,7 @@ def main():
 
     # Experiment switch: affects this process only, nothing is saved to disk.
     if a.gate == "off":
-        M.PARAMS["require_5m_quality_gate"] = False
+        M.PARAMS["require_5m_quality_gate"] = True
         print("5M quality gate: OFF (experiment run)\n")
 
     if a.discover:
