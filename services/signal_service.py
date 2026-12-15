@@ -351,7 +351,7 @@ def build_signal(symbol: str) -> dict:
         # जर NO_TRADE असेल किंवा setup सापडला नाही
         if action == "NO_TRADE" or setup is None:
             return {
-                "symbol": symbol, "action": "NO_TRADE", "tradeable": False,
+                "symbol": symbol, "action": "NO_TRADE", "tradeable": True,
                 "reason": reason or "No valid SMC setup found",
                 "bias_1h": ctx["bias"][latest_idx],
                 "setup_15m": "NONE",
@@ -393,7 +393,7 @@ def build_signal(symbol: str) -> dict:
         # 6. जर Position Size ठरवता आले नाही, तर NO_TRADE रिटर्न करा
         if not sizing.ok:
             return {
-                "symbol": symbol, "action": "NO_TRADE", "tradeable": False,
+                "symbol": symbol, "action": "NO_TRADE", "tradeable": True,
                 "reason": f"Sizing failed: {sizing.reason}",
                 "bias_1h": ctx["bias"][latest_idx],
                 "setup_15m": "ACTIVE",
