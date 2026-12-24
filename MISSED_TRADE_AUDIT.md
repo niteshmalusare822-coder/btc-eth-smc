@@ -1,25 +1,25 @@
 # Missed Trade Audit (generated with AUDIT_ENHANCEMENTS.md)
 
-**Date:** 2026-12-22 (Auto-Generated via audit_missed.py)  
-**Window:** 2026-12-22 (full IST day)  
+**Date:** 2026-12-23 (Auto-Generated via audit_missed.py)  
+**Window:** 2026-12-23 (full IST day)  
 **Symbols audited:** 17 of 17
 
 ```text
 A) Unique setups by final outcome (what actually happened to each setup)
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
-    3984  NO_SETUP
-     912  HTF_NEUTRAL
+    3552  NO_SETUP
+    1344  HTF_NEUTRAL
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   NO_SETUP  (3984)
+   NO_SETUP  (3552)
       file : mtf_engine.py
       where: find_setups()
       find : grep -n "def find_setups" mtf_engine.py
       try  : Normal when the market has not produced a displacement. Not a fault.
 
-   HTF_NEUTRAL  (912)
+   HTF_NEUTRAL  (1344)
       file : mtf_engine.py
       where: htf_bias_series()
       find : grep -n "def htf_bias_series" mtf_engine.py
@@ -35,7 +35,7 @@ BTC
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 ETH
   1H Bias            ✅
@@ -45,7 +45,7 @@ ETH
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 SOL
   1H Bias            ✅
@@ -55,17 +55,17 @@ SOL
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 XRP
-  1H Bias            ✅
-  15M Setup          ❌
+  1H Bias            ❌
+  15M Setup          -
   Setup Alive        -
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  Root cause: HTF_NEUTRAL
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 AVAX
   1H Bias            ✅
@@ -75,17 +75,17 @@ AVAX
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 LINK
-  1H Bias            ✅
-  15M Setup          ❌
+  1H Bias            ❌
+  15M Setup          -
   Setup Alive        -
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  Root cause: HTF_NEUTRAL
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 DOGE
   1H Bias            ✅
@@ -95,7 +95,7 @@ DOGE
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 ADA
   1H Bias            ✅
@@ -105,7 +105,7 @@ ADA
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 DEXE
   1H Bias            ✅
@@ -115,7 +115,7 @@ DEXE
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 BANK
   1H Bias            ✅
@@ -125,7 +125,7 @@ BANK
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 BNB
   1H Bias            ✅
@@ -135,7 +135,7 @@ BNB
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 SUI
   1H Bias            ✅
@@ -145,7 +145,7 @@ SUI
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 HBAR
   1H Bias            ✅
@@ -155,17 +155,17 @@ HBAR
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 LTC
-  1H Bias            ✅
-  15M Setup          ❌
+  1H Bias            ❌
+  15M Setup          -
   Setup Alive        -
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  Root cause: HTF_NEUTRAL
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 BCH
   1H Bias            ✅
@@ -175,7 +175,7 @@ BCH
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 DOT
   1H Bias            ✅
@@ -185,17 +185,17 @@ DOT
   Entry Valid        -
   Cost Gate          -
   Root cause: NO_SETUP
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 
 1000PEPE
-  1H Bias            ❌
-  15M Setup          -
+  1H Bias            ✅
+  15M Setup          ❌
   Setup Alive        -
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: HTF_NEUTRAL
-  (last bar of window 2026-12-22 18:25:00, 0 setups seen)
+  Root cause: NO_SETUP
+  (last bar of window 2026-12-23 18:25:00, 0 setups seen)
 ```
 
 > This shows WHICH gate blocked a trade, not whether the gate was wrong. A gate is only relaxed after out-of-sample evidence.
