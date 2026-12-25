@@ -435,6 +435,7 @@ def _resolve_ccxt_symbol(
         if (
             candidate
             and candidate in exchange.markets
+            and exchange.markets[candidate].get("active", True)
         ):
             return candidate
 
@@ -460,7 +461,9 @@ def _resolve_ccxt_symbol(
     if fallback is not None:
         return fallback
     spot = f"{symbol}/USDT"
-    return spot if spot in exchange.markets else None
+    if spot in exchange.markets and exchange.markets[spot].get("active", True):
+        return spot
+    return None
 
 
 def _page_ccxt(

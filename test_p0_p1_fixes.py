@@ -78,3 +78,15 @@ def test_sensitivity_entry_modes_behaviourally_distinct():
     src = (ROOT / "backtest.py").read_text()
     assert '"ob_entry_mode": ["zone_edge", "50"]' in src
     assert '"ob_entry_mode": ["wick", "body", "50"]' not in src
+
+
+def test_inactive_swap_does_not_shadow_active_spot():
+    from data import _resolve_ccxt_symbol
+    class E:
+        markets = {
+            "BTC/USDT": {"base": "BTC", "quote": "USDT",
+                         "active": True, "spot": True},
+            "BTC/USDT:USDT": {"base": "BTC", "quote": "USDT",
+                              "active": False, "swap": True},
+        }
+    assert _resolve_ccxt_symbol(E(), "BTC") == "BTC/USDT"
