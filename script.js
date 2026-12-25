@@ -107,16 +107,20 @@ function renderFlat(s) {
     : s.action === "ENTRY_READY" ? "ready"
     : "flat";
 
+  const setupLabel = s.setup_15m ? (s.poi_quality || "setup")
+    : s.setup_state === "SETUP_EXPIRED" ? "expired"
+    : s.setup_state === "SETUP_MITIGATED" ? "mitigated"
+    : "none";
   return `<div class="sig">
     <span class="act ${statusClass}">${status}</span>
     <div class="px">${px(s.price)}</div>
     <div class="chips">
       ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
-      ${chip("15M", s.setup_15m ? (s.poi_quality || "setup") : "none", !!s.setup_15m)}
+      ${chip("15M", setupLabel, !!s.setup_15m)}
       ${chip("5M", trig, trig !== "none" && trig !== "")}
     </div>
     <div class="why">${s.reason || s.error || "no alignment"}</div>
-    <div class="src">${s.source || ""} · ⏱️ ${signalTime(s)}</div>
+    <div class="src">${s.blocker ? s.blocker + " · " : ""}${s.source || ""} · ⏱️ ${signalTime(s)}</div>
   </div>`;
 }
 
@@ -143,7 +147,10 @@ function renderSetup(s) {
   // renderSetup only runs for non-actionable actions (BUY/SELL use
   // renderTicket), so never label these as a plain BUY/SELL setup.
   const watchState = s.action === "TOUCHED" ? "TOUCHED" : "WATCHING";
-  const status = blocked ? "SETUP BLOCKED"
+  const waiting = s.blocker === "AWAITING_RETEST" ||
+    s.setup_state === "WAITING_FOR_RETEST";
+  const status = waiting ? "SETUP WAITING RETEST — not actionable"
+    : blocked ? "SETUP BLOCKED"
     : `${side} SETUP (${watchState} — not actionable)`;
   const poi = s.poi_quality || s.zone?.poi_quality ||
     (s.zone?.has_fvg ? "OB + FVG" : "OB/FVG");
