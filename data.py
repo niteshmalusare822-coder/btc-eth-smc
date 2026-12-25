@@ -336,13 +336,23 @@ def clamp_bars(
 
 
 
+# Supported raw epoch range: [2010-01-01, 2100-01-01) UTC. Crypto
+# futures data cannot legitimately fall outside it; zero, negative, or
+# implausibly old/future timestamps are corruption, not convertible
+# historical dates.
+MIN_EPOCH_SECONDS = 1262304000   # 2010-01-01T00:00:00Z
+MAX_EPOCH_SECONDS = 4102444800   # 2100-01-01T00:00:00Z (exclusive)
+
+
 def _epoch_ts_to_datetime(series, timeframe, unit_hint=None):
     """Validate raw epoch timestamps BEFORE any unsafe conversion.
 
     Returns (datetime series, hard_failures). Missing, malformed,
-    non-finite, or magnitude-inconsistent timestamps become NaT and are
-    recorded as corruption evidence; they must never crash the fetch
-    (e.g. float("bad")) or be silently dropped by _clean.
+    non-finite, magnitude-inconsistent, non-positive, or
+    out-of-supported-range timestamps (see MIN/MAX_EPOCH_SECONDS)
+    become NaT and are recorded as corruption evidence; they must
+    never crash the fetch (e.g. float("bad")) or be silently dropped
+    by _clean.
     """
     label = timeframe or "?"
     numeric = pd.to_numeric(series, errors="coerce")
@@ -365,6 +375,19 @@ def _epoch_ts_to_datetime(series, timeframe, unit_hint=None):
     if finite.any() and not consistent[finite].all():
         failures.append(
             f"{label}: inconsistent timestamp magnitude in raw data")
+    # Reject non-positive and out-of-range epochs among magnitude-
+    # consistent values (other values already flagged above). Without
+    # this, zero/negative seconds converted to pre-1970 dates silently.
+    scale = 1000.0 if unit == "ms" else 1.0
+    in_range = (
+        (values >= MIN_EPOCH_SECONDS * scale)
+        & (values < MAX_EPOCH_SECONDS * scale)
+    )
+    if (consistent & ~in_range).any():
+        failures.append(
+            f"{label}: timestamp outside supported range "
+            f"[2010-01-01, 2100-01-01) UTC in raw data")
+    consistent = consistent & in_range
     safe = np.where(consistent, values, np.nan)
     converted = pd.to_datetime(
         pd.Series(safe, index=series.index), unit=unit, errors="coerce")

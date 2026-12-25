@@ -306,3 +306,37 @@ def test_e2e_clean_ccxt_page_no_hard_failures(monkeypatch):
     df, meta = _fetch_ccxt(monkeypatch, _ccxt_rows())
     assert df is not None and len(df) == 10
     assert meta["hard_failures"] == []
+
+
+# --- Final review: non-positive / out-of-range epoch timestamps ---------
+
+@pytest.mark.parametrize("bad_ts", [
+    0,                 # zero epoch
+    -300,              # negative epoch
+    946684800,         # 2000-01-01, before supported range
+    4102444800,        # 2100-01-01, exclusive upper bound
+])
+def test_e2e_out_of_range_coindcx_timestamp_quarantined(monkeypatch, bad_ts):
+    df, meta = _fetch(
+        monkeypatch, _candles(mutate=lambda r: r[4].__setitem__("time", bad_ts)))
+    assert any("supported range" in f for f in meta["hard_failures"])
+    result, finish_meta = _finish_with_meta(df, meta)
+    assert result is None
+    assert finish_meta["status"] == "NO_DATA"
+    assert finish_meta["hard_failures"]
+
+
+@pytest.mark.parametrize("bad_ts", [
+    0,                    # zero epoch (ms page)
+    -300000,              # negative epoch (ms page)
+    946684800000,         # 2000-01-01 in ms, before supported range
+    4102444800000,        # 2100-01-01 in ms, exclusive upper bound
+])
+def test_e2e_out_of_range_ccxt_timestamp_quarantined(monkeypatch, bad_ts):
+    df, meta = _fetch_ccxt(
+        monkeypatch, _ccxt_rows(lambda r: r[4].__setitem__(0, bad_ts)))
+    assert meta["hard_failures"], "out-of-range CCXT timestamp not flagged"
+    result, finish_meta = _finish_with_meta(df, meta)
+    assert result is None
+    assert finish_meta["status"] == "NO_DATA"
+    assert finish_meta["hard_failures"]
