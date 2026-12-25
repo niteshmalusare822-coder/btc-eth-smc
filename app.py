@@ -47,7 +47,7 @@ import risk as R
 # Use the actual MTF signal engine, not the old temporary NO_TRADE stub in
 # services.signal_service (that file is the historical data collector CLI).
 from services.live_signal import build_signal
-
+from services.paper_risk import PaperRiskManager
 from services.report_service import (
     build_report,
     build_trade_log,
@@ -55,6 +55,21 @@ from services.report_service import (
     build_entry_quality,
     probe_data,
 )
+
+
+# Batch 6 paper-only risk layer: OFF unless PAPER_TRADING_ENABLED is set.
+# Observing a WATCHING setup can only arm hypothetical paper state; it
+# never creates an actionable/live order and never alters the signal.
+PAPER = PaperRiskManager.from_env()
+
+
+def _observe_paper(res):
+    if PAPER.enabled:
+        try:
+            PAPER.observe_signal(res)
+        except Exception:
+            traceback.print_exc()  # paper bookkeeping must not break signals
+    return res
 
 app = Flask(__name__)
 CORS(app, resources={r"/api/*": {"origins": "*"}})
@@ -367,6 +382,7 @@ def signal_one(symbol):
         return jsonify({"error": f"symbol must be one of {SYMBOLS}"}), 400
     try:
         res, hit = cached(("sig", symbol), SIGNAL_TTL, lambda: build_signal(symbol))
+        _observe_paper(res)
         return jsonify({**_with_live_price(res, symbol), "from_cache": hit})
     except Exception as e:
         traceback.print_exc()
@@ -379,6 +395,7 @@ def signals():
     for s in SYMBOLS:
         try:
             res, _ = cached(("sig", s), SIGNAL_TTL, lambda s=s: build_signal(s))
+            _observe_paper(res)
             out.append(_with_live_price(res, s))
         except Exception as e:
             traceback.print_exc()
@@ -387,6 +404,12 @@ def signals():
                     "actionable": sum(1 for r in out
                                       if r.get("action") in ("BUY", "SELL")
                                       and r.get("tradeable"))})
+
+
+@app.route("/api/paper-status")
+def paper_status():
+    """Read-only paper state. Paper only; no live orders exist here."""
+    return jsonify(PAPER.status())
 
 
 @app.route("/api/report/<symbol>")
@@ -528,6 +551,7 @@ def root():
                                   "/api/config",
                                   "/api/live-prices", "/api/live-status",
                                   "/api/signal/<symbol>", "/api/signals",
+                                  "/api/paper-status",
                                   "/api/report/<symbol>",
                                   "/api/trades/<symbol>",
                                   "/api/data-probe/<symbol>",
