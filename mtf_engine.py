@@ -895,6 +895,56 @@ def active_setups_at(setups, ts, side=None):
     return out
 
 
+def setup_state_at(setup, ts):
+    """Lifecycle state of one setup at instant ts (A8, labelling only).
+
+    Uses only timestamps already on the setup, judged at ts, so a setup
+    whose retest/death lies in the future relative to ts is reported as it
+    stood then. Returns None before confirmation (not yet known), else
+    WAITING_FOR_RETEST / READY / SETUP_MITIGATED / SETUP_EXPIRED.
+    Boundary semantics mirror active_setups_at: expiry/death strictly
+    before ts remove a setup; equality is still live.
+    """
+    if setup.confirmed_ts > ts:
+        return None
+    dead = setup.dead_ts
+    if dead is not None and dead < ts and dead <= setup.expires_ts:
+        return "SETUP_MITIGATED"
+    if setup.expires_ts < ts:
+        return "SETUP_EXPIRED"
+    if setup.state == "WAITING_FOR_RETEST" or (
+            setup.retest_ts is not None and setup.retest_ts > ts):
+        return "WAITING_FOR_RETEST"
+    return "READY"
+
+
+def classify_setup_blocker(setups, ts, side):
+    """Most informative same-side blocker when no setup is live (A8).
+
+    Returns (code, setup): AWAITING_RETEST for a confirmed, unexpired,
+    unmitigated setup still waiting for its retest; otherwise the most
+    recent terminal event (SETUP_MITIGATED / SETUP_EXPIRED); otherwise
+    (None, None). Labelling only — never makes a setup tradeable.
+    """
+    waiting, terminal = [], []
+    for s in setups or []:
+        if side and s.side != side:
+            continue
+        state = setup_state_at(s, ts)
+        if state == "WAITING_FOR_RETEST":
+            waiting.append(s)
+        elif state in ("SETUP_MITIGATED", "SETUP_EXPIRED"):
+            event_ts = s.dead_ts if state == "SETUP_MITIGATED" else s.expires_ts
+            terminal.append((event_ts, state, s))
+    if waiting:
+        waiting.sort(key=lambda s: s.confirmed_ts, reverse=True)
+        return "AWAITING_RETEST", waiting[0]
+    if terminal:
+        terminal.sort(key=lambda item: item[0], reverse=True)
+        return terminal[0][1], terminal[0][2]
+    return None, None
+
+
 BLOCKERS = {
     "OK": "aligned, trade allowed",
     "HTF_NEUTRAL": "1H bias neutral",
@@ -988,6 +1038,12 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     live = active_setups_at(setups, ts, side=side)
 
     if not live:
+        # A8: name the actual same-side state instead of collapsing every
+        # absence into NO_SETUP. Decision unchanged: still NO_TRADE, and a
+        # waiting/expired/mitigated setup is never offered as live.
+        code, _classified = classify_setup_blocker(setups, ts, side)
+        if code == "AWAITING_RETEST":
+            return ("NO_TRADE", None, None, None, code)
         # Dusrya dishecha setup asel tar WRONG_WAY
         live_any = active_setups_at(setups, ts, side=None)
         if live_any:
@@ -998,6 +1054,8 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
                 None,
                 "SETUP_WRONG_WAY",
             )
+        if code is not None:
+            return ("NO_TRADE", None, None, None, code)
         return (
             "NO_TRADE",
             None,
@@ -1088,6 +1146,19 @@ def gate_state(bias, trigger, setups, ts, quality=True, p=None, regime=None):
         "htf_bias_1h": bias,
 
         "setup_15m": bool(live_any),
+
+        # A8 visibility: a waiting setup is shown, never counted live.
+        "setup_state": (
+            setup_state_at(s, ts) if s else
+            (setup_state_at(classify_setup_blocker(setups, ts, want)[1], ts)
+             if want and classify_setup_blocker(setups, ts, want)[1]
+             else None)
+        ),
+
+        "setup_15m_waiting": bool(
+            want and classify_setup_blocker(setups, ts, want)[0]
+            == "AWAITING_RETEST"
+        ),
 
         "setup_15m_side": (
             s.side

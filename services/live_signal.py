@@ -29,6 +29,7 @@ def _base(symbol: str, action: str, reason: str, **extra) -> dict:
         "max_cost_pct": MAX_COST_IN_R * 100.0, "risk_reward": None,
         "sl_distance_pct": None, "htf_bias_1h": "NEUTRAL", "setup_15m": False,
         "trigger_5m": "none", "zone": None, "blocker": None, "source": None,
+        "setup_state": None, "setup_blocked": False,
         "last_closed": None, "signal_generated_at": datetime.now(timezone.utc).isoformat(),
     }
     result.update(extra)
@@ -143,6 +144,7 @@ def _setup_fields(setup, entry: float, stop: float) -> dict:
         },
         "setup_confirmed_ts": str(setup.confirmed_ts),
         "setup_expires_ts": str(setup.expires_ts),
+        "setup_state": getattr(setup, "state", None),
     }
 
 
@@ -162,19 +164,33 @@ def atr_5m(df5: pd.DataFrame, period: int = 14) -> float:
 
 
 def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str) -> dict:
-    """Expose an active 15M setup for display without allowing a blocked trade."""
+    """Expose a blocked 15M setup for display without allowing a trade.
+
+    A8: a WAITING_FOR_RETEST setup is visible (setup_15m True,
+    setup_state WAITING_FOR_RETEST) but never actionable; expired or
+    mitigated setups carry their state for explanation yet setup_15m is
+    False so they are never shown or counted as active.
+    """
     candidates = M.active_setups_at(setups, ts, side=None)
     wanted_side = "bull" if bias == "BULLISH" else "bear" if bias == "BEARISH" else None
     matching = [candidate for candidate in candidates if candidate.side == wanted_side]
     candidate = matching[0] if matching else (candidates[0] if candidates else None)
+    state = M.setup_state_at(candidate, ts) if candidate is not None else None
+    if candidate is None and wanted_side is not None:
+        _code, candidate = M.classify_setup_blocker(setups, ts, wanted_side)
+        state = M.setup_state_at(candidate, ts) if candidate is not None else None
     if candidate is None:
         return base
 
     fields = _setup_fields(candidate, candidate.entry_level, candidate.stop_level)
+    fields["setup_state"] = state
+    if state in ("SETUP_EXPIRED", "SETUP_MITIGATED"):
+        fields["setup_15m"] = False
     return {
         **base,
         **fields,
         "action": "NO_TRADE",
+        "tradeable": False,
         "setup_blocked": True,
         "blocker": blocker,
         "reason": M.BLOCKERS.get(blocker, blocker),
