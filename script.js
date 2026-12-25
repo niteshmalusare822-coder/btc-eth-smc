@@ -139,7 +139,11 @@ function renderSetup(s) {
   const side = isBull ? "BUY" : isBear ? "SELL" : "SETUP";
   const dir = isBull ? "buy" : isBear ? "sell" : "flat";
   const blocked = s.action === "NO_TRADE";
-  const status = blocked ? "SETUP BLOCKED" : `${side} SETUP`;
+  // renderSetup only runs for non-actionable actions (BUY/SELL use
+  // renderTicket), so never label these as a plain BUY/SELL setup.
+  const watchState = s.action === "TOUCHED" ? "TOUCHED" : "WATCHING";
+  const status = blocked ? "SETUP BLOCKED"
+    : `${side} SETUP (${watchState} — not actionable)`;
   const poi = s.poi_quality || s.zone?.poi_quality ||
     (s.zone?.has_fvg ? "OB + FVG" : "OB/FVG");
   const entry = s.entry ?? s.entry_level;
@@ -209,7 +213,8 @@ async function loadLivePrices() {
     if (!r.ok) return;
     const d = await r.json();
     Object.entries(d.prices || {}).forEach(([sym, info]) => {
-      const el = document.querySelector(`#${sym.toLowerCase()}-content .px`);
+      const card = document.getElementById(sym.toLowerCase() + "-content");
+      const el = card ? card.querySelector(".px") : null;
       if (el && info.live_price != null && info.age_sec < 10) {
         el.textContent = px(info.live_price);
       }
@@ -232,7 +237,14 @@ async function loadSignals() {
   });
 
   try {
-    const r = await fetch(`${API}/api/signals`, { cache: "no-store" });
+    const ctrl = new AbortController();
+    const killer = setTimeout(() => ctrl.abort(), 25000);
+    let r;
+    try {
+      r = await fetch(`${API}/api/signals`, { cache: "no-store", signal: ctrl.signal });
+    } finally {
+      clearTimeout(killer);
+    }
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
 
@@ -310,6 +322,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   loadSignals();
+  loadViability();
   loadMarketSentiment();
   setInterval(loadSignals, REFRESH_MS);
   setInterval(loadLivePrices, PRICE_REFRESH_MS);

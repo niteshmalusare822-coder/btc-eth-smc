@@ -452,7 +452,7 @@ def report(symbol):
             payload.pop("trade_log", None)
         else:
             try:
-                lim = min(int(request.args.get("limit", 200)), 1000)
+                lim = max(0, min(int(request.args.get("limit", 200)), 1000))
             except ValueError:
                 lim = 200
             payload["trade_log"] = (payload.get("trade_log") or [])[:lim]
@@ -556,7 +556,7 @@ def trades(symbol):
     if symbol not in SYMBOLS:
         return jsonify({"error": f"symbol must be one of {SYMBOLS}"}), 400
     try:
-        limit = min(int(request.args.get("limit", 150)), 500)
+        limit = max(0, min(int(request.args.get("limit", 150)), 500))
     except ValueError:
         limit = 150
     try:

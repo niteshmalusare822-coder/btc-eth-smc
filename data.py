@@ -423,9 +423,10 @@ def _resolve_ccxt_symbol(
 
     preferred = CCXT_MAP.get(symbol)
 
+    # Futures/swap first: signals are sized for futures, so a spot
+    # market must never shadow the swap on failover venues.
     candidates = [
         preferred,
-        f"{symbol}/USDT",
         f"{symbol}/USDT:USDT",
     ]
 
@@ -440,6 +441,7 @@ def _resolve_ccxt_symbol(
     # Last fallback:
     # search markets by base/quote.
 
+    fallback = None
     for market_symbol, market in exchange.markets.items():
 
         base = market.get("base")
@@ -450,9 +452,15 @@ def _resolve_ccxt_symbol(
             and quote == "USDT"
             and market.get("active", True)
         ):
-            return market_symbol
+            if market.get("swap") or market.get("future"):
+                return market_symbol
+            if fallback is None:
+                fallback = market_symbol
 
-    return None
+    if fallback is not None:
+        return fallback
+    spot = f"{symbol}/USDT"
+    return spot if spot in exchange.markets else None
 
 
 def _page_ccxt(

@@ -1281,7 +1281,10 @@ def _sensitivity(symbol, df5, df15, df1h, cfg, params, oos_start, n):
         "max_age": [40, 60, 90],
         "sweep_window": [10, 20, 30],
         "trigger_lookback": [2, 3, 5],
-        "ob_entry_mode": ["wick", "body", "50"],
+        # Only behaviourally distinct modes: find_setups maps every
+        # non-edge mode (wick/body/50/10) to the overlap midpoint, so
+        # listing them separately would fake independent evidence.
+        "ob_entry_mode": ["zone_edge", "50"],
         "stop_buffer_frac": [0.05, 0.10, 0.30],
         # OOS-only experiments; production defaults remain unchanged.
         "require_5m_quality_gate": [False, True],
