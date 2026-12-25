@@ -610,7 +610,9 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
                 ("OB+FVG" if s.has_fvg else "OB"), "ignored"
             reason_s = f"15M {setup_s} only, 1H and 5M gates bypassed"
 
-        setup_key = (s.confirmed_ts, s.entry_level, s.side)
+        # A14: stable identity (OB event + zone + entry), not confirmed_ts,
+        # so the same setup re-armed by a second BOS is not re-traded.
+        setup_key = mtf.setup_identity(s)
         if setup_key in traded_setups:
             gates["duplicate_signal_rejected"] += 1
             _rej("setup already traded once")

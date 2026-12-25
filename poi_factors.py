@@ -239,8 +239,11 @@ def find_bos(
                     events.append(
                         BOS(i, "bull", last_high.price, last_high.idx, float(bvm[i]), False)
                     )
-                # consumed either way: the level is gone once price closes past it
-                last_high = None
+                    # A3: retire only on a genuine emitted break. A close
+                    # beyond the level that fails displacement/wick checks
+                    # must not permanently consume the level: a later bar
+                    # that does displace through it is still a valid BOS.
+                    last_high = None
             elif not high_swept:
                 events.append(
                     BOS(i, "bull", last_high.price, last_high.idx, float(bvm[i]), True)
@@ -256,7 +259,8 @@ def find_bos(
                     events.append(
                         BOS(i, "bear", last_low.price, last_low.idx, float(bvm[i]), False)
                     )
-                last_low = None
+                    # A3: see bull branch — failed displacement does not retire.
+                    last_low = None
             elif not low_swept:
                 events.append(
                     BOS(i, "bear", last_low.price, last_low.idx, float(bvm[i]), True)
