@@ -151,13 +151,97 @@ def to_ns(series):
     return out.astype("datetime64[ns]")
 
 
-def _clean(df):
+def _raw_hard_failures(df, timeframe):
+    """A13 correction: corruption evidence from a RAW page frame, captured
+    BEFORE _clean drops/sorts/dedupes it away.
+
+    Identical duplicate rows are benign (pagination overlap) and are not
+    flagged; duplicate timestamps with conflicting OHLCV are corruption.
+    Ordering is judged within one exchange page only: merged pages are
+    concatenated newest-first by fetch_ohlcv_history, so merged order is
+    non-monotonic by construction and must not be flagged.
+    """
+    label = timeframe or "?"
+    failures = []
+    raw = df.copy()
+    raw["ts"] = to_ns(raw["ts"])
+    for column in OHLC:
+        raw[column] = pd.to_numeric(raw[column], errors="coerce")
+    if raw["ts"].isna().any():
+        failures.append(f"{label}: missing/unparseable timestamps in raw data")
+    valid_ts = raw.dropna(subset=["ts"])
+    if len(valid_ts) > 1 and (valid_ts["ts"].diff().dropna()
+                              < pd.Timedelta(0)).any():
+        failures.append(f"{label}: raw timestamps not chronological")
+    dup_ts = valid_ts[valid_ts["ts"].duplicated(keep=False)]
+    if len(dup_ts) and dup_ts.drop_duplicates(
+            subset=["ts"] + OHLC)["ts"].duplicated().any():
+        failures.append(
+            f"{label}: conflicting duplicate timestamps in raw data")
+    values = raw[OHLC].to_numpy(dtype=float)
+    if np.isnan(values).any():
+        failures.append(f"{label}: missing OHLCV values in raw data")
+    if np.isinf(values).any():
+        failures.append(f"{label}: non-finite OHLCV values in raw data")
+    prices = raw[["open", "high", "low", "close"]]
+    finite_prices = prices[np.isfinite(prices.to_numpy(dtype=float))]
+    if len(finite_prices) and (finite_prices <= 0).any().any():
+        failures.append(f"{label}: non-positive prices in raw data")
+    if (raw["volume"] < 0).any():
+        failures.append(f"{label}: negative volume in raw data")
+    impossible = raw[
+        (raw["high"] < raw["low"])
+        | (raw["high"] < raw[["open", "close"]].max(axis=1))
+        | (raw["low"] > raw[["open", "close"]].min(axis=1))
+    ]
+    if len(impossible):
+        failures.append(
+            f"{label}: {len(impossible)} impossible OHLC candles "
+            "in raw data")
+    return failures
+
+
+def _conflicting_duplicates(df, timeframe):
+    """Merged-page check: identical overlap rows are benign pagination;
+    same timestamp with different OHLCV is corruption."""
+    label = timeframe or "?"
+    if df is None or df.empty:
+        return []
+    raw = df.copy()
+    raw["ts"] = to_ns(raw["ts"])
+    for column in OHLC:
+        raw[column] = pd.to_numeric(raw[column], errors="coerce")
+    dup_ts = raw[raw["ts"].duplicated(keep=False)]
+    if len(dup_ts) and dup_ts.drop_duplicates(
+            subset=["ts"] + OHLC)["ts"].duplicated().any():
+        return [f"{label}: conflicting duplicate timestamps "
+                "across merged pages"]
+    return []
+
+
+def _clean(df, timeframe=None, raw=False):
     """
     Normalize and clean OHLCV dataframe.
+
+    A13 correction: when raw=True (single exchange page), hard-failure
+    evidence is captured from the raw frame before any row is dropped,
+    sorted or deduped, and carried on df.attrs["hard_failures"].
+    Merged frames (raw=False) only check conflicting duplicates, since
+    page concatenation order is non-monotonic by construction.
+    Clean-data output is unchanged.
     """
 
     if df is None or df.empty:
-        return pd.DataFrame(columns=["ts"] + OHLC)
+        out = pd.DataFrame(columns=["ts"] + OHLC)
+        out.attrs["hard_failures"] = list(
+            getattr(df, "attrs", {}).get("hard_failures", []))
+        return out
+
+    evidence = list(getattr(df, "attrs", {}).get("hard_failures", []))
+    if raw:
+        evidence += _raw_hard_failures(df, timeframe)
+    else:
+        evidence += _conflicting_duplicates(df, timeframe)
 
     df = df.copy()
 
@@ -179,7 +263,8 @@ def _clean(df):
         .reset_index(drop=True)
     )
 
-    return df  # <--- इथे स्पेस बरोबर सेट केली आहे (फक्त 4 स्पेसेस)
+    df.attrs["hard_failures"] = list(dict.fromkeys(evidence))
+    return df
 
 
 def get_live_bars(symbol, timeframe):
@@ -299,6 +384,8 @@ def _page_coindcx(
         return None
 
     rows = []
+    skipped = 0
+    missing_volume = 0
 
     for candle in candles:
 
@@ -329,7 +416,7 @@ def _page_coindcx(
 
         volume = candle.get(
             "volume",
-            candle.get("v", 0),
+            candle.get("v"),
         )
 
         if None in (
@@ -339,7 +426,14 @@ def _page_coindcx(
             low_price,
             close_price,
         ):
+            # A13: a candle with missing fields is corruption evidence,
+            # not a row to silently skip.
+            skipped += 1
             continue
+
+        if volume is None:
+            missing_volume += 1
+            volume = 0
 
         rows.append([
             ts,
@@ -351,6 +445,11 @@ def _page_coindcx(
         ])
 
     if not rows:
+        if skipped:
+            empty = pd.DataFrame(columns=["ts"] + OHLC)
+            empty.attrs["hard_failures"] = [
+                f"{timeframe}: {skipped} raw candles missing fields"]
+            return empty
         return None
 
     df = pd.DataFrame(
@@ -372,7 +471,14 @@ def _page_coindcx(
         errors="coerce",
     )
 
-    return _clean(df)
+    cleaned = _clean(df, timeframe=timeframe, raw=True)
+    if skipped:
+        cleaned.attrs["hard_failures"].append(
+            f"{timeframe}: {skipped} raw candles missing fields")
+    if missing_volume:
+        cleaned.attrs["hard_failures"].append(
+            f"{timeframe}: {missing_volume} raw candles missing volume")
+    return cleaned
 
 
 # =============================================================================
@@ -515,7 +621,7 @@ def _page_ccxt(
         errors="coerce",
     )
 
-    return _clean(df)
+    return _clean(df, timeframe=timeframe, raw=True)
 
 
 # =============================================================================
@@ -572,6 +678,8 @@ def fetch_ohlcv_history(
 
     frames = []
 
+    raw_hard_failures = []
+
     pages = 0
 
     end_ts = now_ts
@@ -622,13 +730,20 @@ def fetch_ohlcv_history(
 
         if chunk is None or chunk.empty:
 
+            if chunk is not None:
+                raw_hard_failures.extend(
+                    chunk.attrs.get("hard_failures", []))
+
             stopped_reason = (
                 "venue returned no data"
             )
 
             break
 
-        chunk = _clean(chunk)
+        chunk = _clean(chunk, timeframe=timeframe)
+
+        raw_hard_failures.extend(
+            chunk.attrs.get("hard_failures", []))
 
         if chunk.empty:
 
@@ -666,7 +781,8 @@ def fetch_ohlcv_history(
             pd.concat(
                 frames,
                 ignore_index=True,
-            )
+            ),
+            timeframe=timeframe,
         )
 
         if len(combined) >= target_bars:
@@ -700,6 +816,8 @@ def fetch_ohlcv_history(
 
         return None, {
             "error": "no data",
+            "status": "NO_DATA" if raw_hard_failures else None,
+            "hard_failures": list(dict.fromkeys(raw_hard_failures)),
             "pages_fetched": pages,
             "stopped_reason": stopped_reason,
         }
@@ -708,8 +826,12 @@ def fetch_ohlcv_history(
         pd.concat(
             frames,
             ignore_index=True,
-        )
+        ),
+        timeframe=timeframe,
     )
+
+    raw_hard_failures.extend(df.attrs.get("hard_failures", []))
+    raw_hard_failures = list(dict.fromkeys(raw_hard_failures))
 
     # Keep the newest target bars.
 
@@ -742,6 +864,7 @@ def fetch_ohlcv_history(
         ),
         "pages_fetched": pages,
         "stopped_reason": stopped_reason,
+        "hard_failures": raw_hard_failures,
     }
 
 
@@ -800,6 +923,41 @@ def drop_forming(
 # =============================================================================
 # DATA VALIDATION
 # =============================================================================
+
+def ohlcv_hard_failures(df, timeframe):
+    """A13: corruption that must quarantine the frame, not just warn.
+
+    Returns a list of hard-failure strings (empty = frame is usable).
+    Soft issues (gaps, odd intervals) stay warnings in validate_ohlcv.
+    """
+    if df is None or df.empty:
+        return [f"{timeframe}: no data"]
+    failures = []
+    if df["ts"].duplicated().any():
+        failures.append(f"{timeframe}: duplicate timestamps")
+    if not df["ts"].is_monotonic_increasing:
+        failures.append(f"{timeframe}: timestamps not chronological")
+    if df[OHLC].isna().any().any():
+        failures.append(f"{timeframe}: missing OHLCV values")
+    if not np.isfinite(df["volume"].to_numpy(dtype=float)).all():
+        failures.append(f"{timeframe}: non-finite volume")
+    elif (df["volume"] < 0).any():
+        failures.append(f"{timeframe}: negative volume")
+    prices = df[["open", "high", "low", "close"]]
+    if not np.isfinite(prices.to_numpy(dtype=float)).all():
+        failures.append(f"{timeframe}: non-finite prices")
+    elif (prices <= 0).any().any():
+        failures.append(f"{timeframe}: non-positive prices")
+    impossible = df[
+        (df["high"] < df["low"])
+        | (df["high"] < df[["open", "close"]].max(axis=1))
+        | (df["low"] > df[["open", "close"]].min(axis=1))
+    ]
+    if len(impossible):
+        failures.append(
+            f"{timeframe}: {len(impossible)} impossible OHLC candles")
+    return failures
+
 
 def validate_ohlcv(
     df,
@@ -1246,7 +1404,11 @@ def _finish(
 
     warnings = list(warnings)
 
-    # Validate before alignment.
+    # Validate before alignment. A13: hard failures quarantine the
+    # whole load with an explicit NO_DATA status instead of letting
+    # corrupt candles reach the engine as if they were market data.
+
+    hard_failures = []
 
     for timeframe, df in frames.items():
 
@@ -1256,6 +1418,22 @@ def _finish(
                 timeframe,
             )
         )
+        hard_failures.extend(ohlcv_hard_failures(df, timeframe))
+        # A13 correction: raw-page evidence captured before _clean.
+        hard_failures.extend(
+            (metas.get(timeframe) or {}).get("hard_failures", []))
+
+    if hard_failures:
+
+        return None, {
+            "status": "NO_DATA",
+            "source": source,
+            "mixed": bool(mixed),
+            "symbol": symbol,
+            "error": "corrupt OHLCV data quarantined",
+            "hard_failures": list(dict.fromkeys(hard_failures)),
+            "warnings": warnings,
+        }
 
     frames, common_start, common_end = (
     align_common_window(
@@ -1430,6 +1608,18 @@ def _finish(
         "per_timeframe":
             metas,
 
+
+        # A13: explicit status — SHORTFALL when history is shorter than
+        # requested/minimum, so callers never mistake thin data for a
+        # full-history NO_TRADE.
+        "status": (
+            "SHORTFALL"
+            if (five_meta.get("short_by", 0) > 0
+                or any(len(frames[tf]) < MIN_BARS_BY_TF.get(tf, 300)
+                       for tf in frames))
+            else "OK"
+        ),
+        "short_by_5m": int(five_meta.get("short_by", 0)),
 
         "warnings":
             warnings,

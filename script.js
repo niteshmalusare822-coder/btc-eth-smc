@@ -100,6 +100,7 @@ function renderFlat(s) {
     ? ((bias === "BULLISH" ? "BUY" : bias === "BEARISH" ? "SELL" : "ENTRY") + " CANCELLED")
     : s.action === "WATCHING" ? "WATCHING"
     : s.action === "ENTRY_READY" ? "ENTRY READY"
+    : s.action === "NO_DATA" ? "NO DATA"
     : "NO TRADE";
   const statusClass = cancelled ? "flat"
     : s.action === "WATCHING" ? "watching"

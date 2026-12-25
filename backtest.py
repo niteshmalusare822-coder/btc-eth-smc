@@ -442,6 +442,7 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
     busy_side = {}
     gates = {"total_5m_bars": 0, "bars_with_atr": 0, "bars_not_busy": 0,
              "valid_1h_bias": 0, "matching_15m_setup": 0,
+             "quality_5m_pass": 0,
              "matching_5m_trigger": 0, "all_three_aligned": 0,
              "entry_level_touched": 0, "entry_level_touched_applies": False,
              "signals_generated": 0, "entries_filled": 0,
@@ -547,10 +548,16 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
             gates["matching_15m_setup"] += 1
         elif has_bias and mtf.active_setups_at(ctx["setups"], ts):
             gates["expired_setup"] += 1
+        # A15: funnel mirrors decide() gates — bias -> live same-side 15M
+        # setup -> 5M quality. The 5M trigger is informational only
+        # (decide() ignores it) and counts direction-matched triggers
+        # only; it must not gate "all three aligned".
         has_trig = ctx["trigger"][i] == want and want is not None
-        if ctx["trigger"][i] in ("bull", "bear"):
+        if has_trig:
             gates["matching_5m_trigger"] += 1
-        if has_bias and live_now and has_trig:
+        quality_pass = bool(ctx["quality"][i])
+        if has_bias and live_now and quality_pass:
+            gates["quality_5m_pass"] += 1
             gates["all_three_aligned"] += 1
             # Only meaningful under a limit entry model. With next_open the
             # order fills at the following bar's open regardless of whether
@@ -574,7 +581,7 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
             open_slots = [x for x in open_slots if x >= i]
             blocked = len(open_slots) >= cfg.get("max_concurrent", 2)
         if blocked:
-            if has_bias and live_now and has_trig:
+            if has_bias and live_now and quality_pass:
                 gates["duplicate_signal_rejected"] += 1
             continue
         gates["bars_not_busy"] += 1
@@ -1496,13 +1503,20 @@ def _funnel(gate_report):
     out = {}
     for slice_name, g in (gate_report or {}).items():
         total = max(g.get("total_5m_bars", 0), 1)
+        # A15: stages are decide()'s actual gates in order, then the
+        # cost gate. The 5M trigger is reported separately below as
+        # informational — decide() does not require it.
         stages = [
             ("5m bars", g.get("total_5m_bars", 0)),
             ("valid 1H bias", g.get("valid_1h_bias", 0)),
             ("15M setup live", g.get("matching_15m_setup", 0)),
-            ("5M trigger", g.get("matching_5m_trigger", 0)),
+            ("5M quality pass", g.get("quality_5m_pass",
+                                       g.get("all_three_aligned", 0))),
             ("all three aligned", g.get("all_three_aligned", 0)),
             ("signals generated", g.get("signals_generated", 0)),
+            ("cost gate pass", max(
+                g.get("signals_generated", 0)
+                - g.get("rejected_by_cost_gate", 0), 0)),
             ("entries filled", g.get("entries_filled", 0)),
         ]
         rows, prev = [], None
@@ -1516,6 +1530,8 @@ def _funnel(gate_report):
             prev = max(n, 1)
         out[slice_name] = {
             "stages": rows,
+            "matching_5m_trigger_informational":
+                g.get("matching_5m_trigger", 0),
             "rejected_by_sizing": g.get("rejected_by_sizing", 0),
             "order_never_filled": g.get("order_never_filled", 0),
             "duplicate_signal_rejected": g.get("duplicate_signal_rejected", 0),
