@@ -178,7 +178,7 @@ def test_partial_tp_and_timeout():
     """With stop management off, an unfilled remainder times out."""
     df = pd.DataFrame({
         "ts": pd.date_range("2024-01-01", periods=6, freq="5min"),
-        "open": [100.0] * 6, "high": [100, 111, 100, 100, 100, 100.0],
+        "open": [100.0] * 6, "high": [100, 100, 111, 100, 100, 100.0],
         "low": [100.0] * 6, "close": [100.0] * 6, "volume": [1] * 6})
     tps = [{"level": "TP1", "price": 110.0, "reachable": True},
            {"level": "TP2", "price": 200.0, "reachable": True}]
@@ -193,7 +193,7 @@ def test_stop_moves_to_breakeven_after_tp1():
     Here price returns to the entry and the trailed stop takes it out."""
     df = pd.DataFrame({
         "ts": pd.date_range("2024-01-01", periods=6, freq="5min"),
-        "open": [100.0] * 6, "high": [100, 111, 100, 100, 100, 100.0],
+        "open": [100.0] * 6, "high": [100, 100, 111, 100, 100, 100.0],
         "low": [100.0] * 6, "close": [100.0] * 6, "volume": [1] * 6})
     tps = [{"level": "TP1", "price": 110.0, "reachable": True},
            {"level": "TP2", "price": 200.0, "reachable": True}]
@@ -211,8 +211,8 @@ def test_stop_never_moves_away_from_price():
     df = pd.DataFrame({
         "ts": pd.date_range("2024-01-01", periods=8, freq="5min"),
         "open": [100.0] * 8,
-        "high": [100, 111, 121, 112, 100, 100, 100, 100.0],
-        "low": [100.0, 100.5, 101, 95, 95, 95, 95, 95.0],
+        "high": [100, 100, 111, 121, 112, 100, 100, 100.0],
+        "low": [100.0, 100.5, 100.5, 101, 95, 95, 95, 95.0],
         "close": [100.0] * 8, "volume": [1] * 8})
     tps = [{"level": "TP1", "price": 110.0, "reachable": True},
            {"level": "TP2", "price": 120.0, "reachable": True},
@@ -228,7 +228,7 @@ def test_stop_never_moves_away_from_price():
 def test_unreachable_targets_are_not_used_as_exits():
     df = pd.DataFrame({
         "ts": pd.date_range("2024-01-01", periods=4, freq="5min"),
-        "open": [100.0] * 4, "high": [100, 101, 100, 100.0],
+        "open": [100.0] * 4, "high": [100, 100, 101, 100.0],
         "low": [100.0] * 4, "close": [100.0] * 4, "volume": [1] * 4})
     tps = [{"level": "TP1", "price": 101.0, "reachable": True},
            {"level": "TP2", "price": 102.0, "reachable": False}]
@@ -346,7 +346,8 @@ def test_actual_bar_count_reported(monkeypatch):
 def test_verdict_enum(report):
     assert report["verdict"]["verdict"] in {
         "NO_TRADES", "INSUFFICIENT_SAMPLE", "PROMISING_BUT_INSUFFICIENT_SAMPLE",
-        "NO_EDGE", "FRAGILE", "UNSTABLE", "PROVEN_EDGE"}
+        "NO_EDGE", "FRAGILE", "UNSTABLE", "PROVEN_EDGE",
+        "POSITIVE_EDGE_BUT_UNPROFITABLE"}
 
 
 def test_verdict_not_profitable_without_edge(report):
@@ -444,22 +445,25 @@ def test_build_context_ignores_calib_end():
     assert len(a["setups"]) == len(b["setups"])
 
 
-# ─── FIX C: sensitivity is out-of-sample only ───────────────────────────
-def test_sensitivity_runs_out_of_sample_only(report):
+# ─── A17: sensitivity/selection is in-sample only, never OOS ────────────
+def test_sensitivity_runs_in_sample_only(report):
     runs = report["sensitivity"]["runs"]
     assert runs, "no sensitivity runs"
+    assert report["sensitivity"].get("slice") == "in_sample"
     for r in runs:
         if "error" in r:
             continue
-        assert r.get("slice") == "out_of_sample", r
-    oos = {m["arm"]: m for m in report["out_of_sample"]}
-    baseline = oos.get("SMC_MTF", {}).get("trades", 0)
+        assert r.get("slice") == "in_sample", r
+    is_arms = {m["arm"]: m for m in report["in_sample"]}
+    baseline = is_arms.get("SMC_MTF", {}).get("trades", 0)
     for r in runs:
         if "error" in r:
             continue
         assert r["trades"] <= max(baseline * 6, 40), (
             f"{r['param']}={r['value']} produced {r['trades']} trades against an "
-            f"out-of-sample baseline of {baseline}; looks like a wider slice")
+            f"in-sample baseline of {baseline}; looks like a wider slice")
+    ab = report["structure_retest_ab"]
+    assert ab.get("slice") == "in_sample" and ab.get("in_sample_only") is True
 
 
 # ═══ HISTORICAL DATA / SAMPLE SIZE ══════════════════════════════════════

@@ -2,7 +2,8 @@
 """
 app.py — the only process that runs on Render.
 
-GET /api/health
+GET /api/health                       includes deployed commit
+GET /api/version                      deployed commit (RENDER_GIT_COMMIT)
 GET /api/config                       account, costs, leverage, parameters
 GET /api/live-prices                  CoinDCX websocket prices, REST fallback
 GET /api/live-status                  websocket health
@@ -27,6 +28,7 @@ endpoint. Signal logic in services/ is not touched; /api/signal and
 """
 import json
 import os
+import re
 import pandas as pd
 import threading
 import time
@@ -262,14 +264,34 @@ def _with_live_price(res, symbol):
 
 
 # ---------------------------------------------------------------------------
+def deployed_commit():
+    """Deployed git commit from Render's RENDER_GIT_COMMIT env var.
+
+    Only a hex SHA-shaped value is ever echoed; anything else (unset,
+    blank, or unexpected content) reports "unknown" rather than leaking
+    arbitrary environment content.
+    """
+    val = (os.environ.get("RENDER_GIT_COMMIT") or "").strip()
+    return val if re.fullmatch(r"[0-9a-fA-F]{7,64}", val) else "unknown"
+
+
 @app.route("/api/health")
 def health():
+    commit = deployed_commit()
     return jsonify({"status": "ok", "service": "smc-mtf-scanner",
+                    "commit": commit, "version": commit,
                     "symbols": SYMBOLS, "cached": len(_cache),
                     "default_report_bars": REPORT_BARS_5M,
                     "min_report_bars": D.MIN_BACKTEST_BARS,
                     "max_report_bars": D.MAX_BACKTEST_BARS,
                     "time": int(time.time())})
+
+
+@app.route("/api/version")
+def version():
+    commit = deployed_commit()
+    return jsonify({"service": "smc-mtf-scanner",
+                    "commit": commit, "version": commit})
 
 
 @app.route("/api/config")
@@ -502,7 +524,8 @@ def trades(symbol):
 @app.route("/")
 def root():
     return jsonify({"service": "smc-mtf-scanner",
-                    "endpoints": ["/api/health", "/api/config",
+                    "endpoints": ["/api/health", "/api/version",
+                                  "/api/config",
                                   "/api/live-prices", "/api/live-status",
                                   "/api/signal/<symbol>", "/api/signals",
                                   "/api/report/<symbol>",
