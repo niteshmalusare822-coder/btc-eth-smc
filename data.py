@@ -801,6 +801,37 @@ def drop_forming(
 # DATA VALIDATION
 # =============================================================================
 
+def ohlcv_hard_failures(df, timeframe):
+    """A13: corruption that must quarantine the frame, not just warn.
+
+    Returns a list of hard-failure strings (empty = frame is usable).
+    Soft issues (gaps, odd intervals) stay warnings in validate_ohlcv.
+    """
+    if df is None or df.empty:
+        return [f"{timeframe}: no data"]
+    failures = []
+    if df["ts"].duplicated().any():
+        failures.append(f"{timeframe}: duplicate timestamps")
+    if not df["ts"].is_monotonic_increasing:
+        failures.append(f"{timeframe}: timestamps not chronological")
+    if df[OHLC].isna().any().any():
+        failures.append(f"{timeframe}: missing OHLCV values")
+    prices = df[["open", "high", "low", "close"]]
+    if not np.isfinite(prices.to_numpy(dtype=float)).all():
+        failures.append(f"{timeframe}: non-finite prices")
+    elif (prices <= 0).any().any():
+        failures.append(f"{timeframe}: non-positive prices")
+    impossible = df[
+        (df["high"] < df["low"])
+        | (df["high"] < df[["open", "close"]].max(axis=1))
+        | (df["low"] > df[["open", "close"]].min(axis=1))
+    ]
+    if len(impossible):
+        failures.append(
+            f"{timeframe}: {len(impossible)} impossible OHLC candles")
+    return failures
+
+
 def validate_ohlcv(
     df,
     timeframe,
@@ -1246,7 +1277,11 @@ def _finish(
 
     warnings = list(warnings)
 
-    # Validate before alignment.
+    # Validate before alignment. A13: hard failures quarantine the
+    # whole load with an explicit NO_DATA status instead of letting
+    # corrupt candles reach the engine as if they were market data.
+
+    hard_failures = []
 
     for timeframe, df in frames.items():
 
@@ -1256,6 +1291,19 @@ def _finish(
                 timeframe,
             )
         )
+        hard_failures.extend(ohlcv_hard_failures(df, timeframe))
+
+    if hard_failures:
+
+        return None, {
+            "status": "NO_DATA",
+            "source": source,
+            "mixed": bool(mixed),
+            "symbol": symbol,
+            "error": "corrupt OHLCV data quarantined",
+            "hard_failures": hard_failures,
+            "warnings": warnings,
+        }
 
     frames, common_start, common_end = (
     align_common_window(
@@ -1430,6 +1478,18 @@ def _finish(
         "per_timeframe":
             metas,
 
+
+        # A13: explicit status — SHORTFALL when history is shorter than
+        # requested/minimum, so callers never mistake thin data for a
+        # full-history NO_TRADE.
+        "status": (
+            "SHORTFALL"
+            if (five_meta.get("short_by", 0) > 0
+                or any(len(frames[tf]) < MIN_BARS_BY_TF.get(tf, 300)
+                       for tf in frames))
+            else "OK"
+        ),
+        "short_by_5m": int(five_meta.get("short_by", 0)),
 
         "warnings":
             warnings,

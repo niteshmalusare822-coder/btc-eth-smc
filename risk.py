@@ -261,9 +261,22 @@ def size_position(symbol, direction, entry, sl,
 
     try:
         entry, sl = float(entry), float(sl)
+        atr = None if atr is None else float(atr)
+        structure_limit = (None if structure_limit is None
+                           else float(structure_limit))
     except (TypeError, ValueError):
         return Sizing(False, "bad entry/sl")
-    if entry <= 0 or direction not in ("BUY", "SELL"):
+    # A12: NaN comparisons are all False, so without an explicit finite
+    # check a NaN entry/stop slipped past every guard below and produced
+    # ok=True with qty=nan. Reject non-finite/non-positive inputs up front.
+    if (not np.isfinite(entry) or entry <= 0
+            or not np.isfinite(sl) or sl <= 0
+            or (atr is not None and (not np.isfinite(atr) or atr <= 0))
+            or (structure_limit is not None
+                and (not np.isfinite(structure_limit)
+                     or structure_limit <= 0))):
+        return Sizing(False, "invalid entry/stop")
+    if direction not in ("BUY", "SELL"):
         return Sizing(False, "bad direction or price")
 
     sl_dist = abs(entry - sl)

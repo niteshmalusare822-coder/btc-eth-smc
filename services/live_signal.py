@@ -185,10 +185,12 @@ def build_signal(symbol: str) -> dict:
     """Build a causal setup from closed candles; never claim an order fill."""
     symbol = str(symbol).upper()
     frames, meta = D.load_mtf(symbol, LIVE_BARS_5M, allow_mixed=False, live=True)
+    # A13: missing/corrupt data is NO_DATA, never NO_TRADE — the strategy
+    # made no decision, so the dashboard must not imply that it did.
     if frames is None:
-        return _base(symbol, "NO_TRADE", (meta or {}).get("error", "No market data"), data_quality=meta or {})
+        return _base(symbol, "NO_DATA", (meta or {}).get("error", "No market data"), blocker="NO_DATA", data_quality=meta or {})
     if any(tf not in frames or frames[tf] is None or frames[tf].empty for tf in ("5m", "15m", "1h")):
-        return _base(symbol, "NO_TRADE", "Required closed timeframe data is unavailable", source=(meta or {}).get("source"), data_quality=meta or {})
+        return _base(symbol, "NO_DATA", "Required closed timeframe data is unavailable", blocker="NO_DATA", source=(meta or {}).get("source"), data_quality=meta or {})
 
     df5, df15, df1h = (frames["5m"], frames["15m"], frames["1h"])
     ctx = M.build_context(df5, df15, df1h)
