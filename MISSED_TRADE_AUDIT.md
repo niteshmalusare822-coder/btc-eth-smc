@@ -8,17 +8,27 @@
 A) Unique setups by final outcome (what actually happened to each setup)
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
-    4452  NO_SETUP
+    2485  SETUP_MITIGATED
+    1926  SETUP_EXPIRED
      432  HTF_NEUTRAL
+      41  AWAITING_RETEST
       12  WEAK_5M_CONFIRMATION
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   NO_SETUP  (4452)
+   SETUP_MITIGATED  (2485)
+      file : mtf_engine.py / poi_factors.py
+      where: PARAMS['kill_on'] and update_zones()
+      find : grep -n "kill_on\|def update_zones" mtf_engine.py poi_factors.py
+      try  : Only inspect. A zone price already invalidated should not be traded.
+      note : Do not relax this; it protects against entering a dead zone.
+
+   SETUP_EXPIRED  (1926)
       file : mtf_engine.py
-      where: find_setups()
-      find : grep -n "def find_setups" mtf_engine.py
-      try  : Normal when the market has not produced a displacement. Not a fault.
+      where: PARAMS['max_age'] (about line 52, env MAX_AGE_BARS) and expires_ts (about line 407)
+      find : grep -n "max_age\|MAX_AGE_BARS\|expires_ts" mtf_engine.py
+      try  : A/B: max_age 24 -> 36 or 48 on in-sample bars, then check OOS
+      note : A longer life lets older zones trade; check that win rate does not fall.
 
    HTF_NEUTRAL  (432)
       file : mtf_engine.py
@@ -26,92 +36,92 @@ D) Where to look (report only, nothing here is applied automatically)
       find : grep -n "def htf_bias_series" mtf_engine.py
       try  : Quality filter. Do not relax.
 
-   WEAK_5M_CONFIRMATION  (12)
+   AWAITING_RETEST  (41)
       file : mtf_engine.py
-      where: PARAMS['require_5m_quality_gate'], volume_expansion_min, close_ratio_min
-      find : grep -n "require_5m_quality_gate\|volume_expansion_min\|close_ratio_min" mtf_engine.py
-      try  : A/B: gate off vs on, on in-sample bars first
+      where: PARAMS['require_retest'], retest_max_wait
+      find : grep -n "require_retest\|retest_max_wait" mtf_engine.py
+      try  : Retest is off by default; this code appears only if it was turned on
 
 C) Last bar of the window, per symbol
 
 BTC
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_MITIGATED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 ETH
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_EXPIRED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 SOL
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_MITIGATED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 XRP
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_EXPIRED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 AVAX
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_EXPIRED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 LINK
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_EXPIRED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 DOGE
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_EXPIRED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 ADA
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_MITIGATED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 DEXE
@@ -126,62 +136,62 @@ DEXE
 
 BANK
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_MITIGATED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 BNB
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_MITIGATED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 SUI
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_MITIGATED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 HBAR
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_EXPIRED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 LTC
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_MITIGATED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 BCH
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_MITIGATED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 
 DOT
@@ -196,12 +206,12 @@ DOT
 
 1000PEPE
   1H Bias            ✅
-  15M Setup          ❌
-  Setup Alive        -
+  15M Setup          ✅
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: NO_SETUP
+  Root cause: SETUP_EXPIRED
   (last bar of window 2026-12-25 18:25:00, 0 setups seen)
 ```
 
