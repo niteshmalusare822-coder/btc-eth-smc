@@ -8,13 +8,13 @@
 A) Unique setups by final outcome (what actually happened to each setup)
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
-    4459  NO_SETUP
+    4452  NO_SETUP
      432  HTF_NEUTRAL
-       5  WEAK_5M_CONFIRMATION
+      12  WEAK_5M_CONFIRMATION
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   NO_SETUP  (4459)
+   NO_SETUP  (4452)
       file : mtf_engine.py
       where: find_setups()
       find : grep -n "def find_setups" mtf_engine.py
@@ -26,7 +26,7 @@ D) Where to look (report only, nothing here is applied automatically)
       find : grep -n "def htf_bias_series" mtf_engine.py
       try  : Quality filter. Do not relax.
 
-   WEAK_5M_CONFIRMATION  (5)
+   WEAK_5M_CONFIRMATION  (12)
       file : mtf_engine.py
       where: PARAMS['require_5m_quality_gate'], volume_expansion_min, close_ratio_min
       find : grep -n "require_5m_quality_gate\|volume_expansion_min\|close_ratio_min" mtf_engine.py
