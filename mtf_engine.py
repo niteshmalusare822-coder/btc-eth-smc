@@ -109,6 +109,9 @@ PARAMS = {
     "require_5m_quality_gate": True,
     "early_poi": False,  # Strict SMC mode: no pre-BOS displacement POIs
     "volume_expansion_min": 1.2,   # 1.2 वरून 1.0 करा (कमी Volume चालेल)
+    # A6 (documented, deferred to Batch 5 / B5): close_ratio_min is
+    # currently defined but never read; the 5M quality gate does not use
+    # it. Do not remove or wire it in without the owner's B5 decision.
     "close_ratio_min": 0.5,        # 0.5 वरून 0.4 करा (थोडा कमकुवत Close चालेल)
                                 
     # ── REGIME FILTER (off by default so A/B stays possible) ────────
@@ -228,8 +231,13 @@ class Setup:
     armed_ts: pd.Timestamp
     expires_ts: pd.Timestamp
     has_fvg: bool
+    # A9: swept is the actual liquidity-sweep-before-BOS gate event for
+    # this setup's break (see find_setups), i.e. what liquidity_sweep
+    # reporting means. It is NOT the OB candle's swept_previous flag;
+    # that separate fact is kept in ob_swept_previous below.
     swept: bool
     dead_ts: object = None    # when price invalidated the zone, if it did
+    ob_swept_previous: bool = False  # OB candle took prior candle's extreme
     retest_ts: object = None  # when price first returned into the POI
     state: str = "READY"      # READY | WAITING_FOR_RETEST | RETESTED | DEAD
     poi_quality: str = "OB"   # OB | OB+FVG
@@ -370,12 +378,17 @@ def find_setups(df_15m, p=None, calib_end=None):
 
     kept = []
     require_sweep = bool(p.get("require_liquidity_sweep", True))
+    # A9: record the gate event per break so Setup.swept / the reported
+    # liquidity_sweep flag reflects this sweep, not the OB candle's
+    # swept_previous metadata. Recording only; the gate itself is unchanged.
+    sweep_by_break = {}
     for b in breaks:
         want = "bear" if b.side == "bull" else "bull"
         swept = any(
             s.side == want and 0 < b.idx - s.idx <= p["sweep_window"]
             for s in sweeps
         )
+        sweep_by_break[(b.idx, b.side)] = bool(swept)
         if (not require_sweep) or swept:
             kept.append(b)
 
@@ -526,7 +539,9 @@ def find_setups(df_15m, p=None, calib_end=None):
             ts=pd.Timestamp(ts[z.formed_idx]), side=z.side,
             zone_top=zone_top, zone_bottom=zone_bottom,
             ote_low=entry, ote_high=entry, entry_level=entry, entry_mode=mode,
-            stop_level=stop, swept=bool(z.meta.get("swept_previous")),
+            stop_level=stop,
+            swept=bool(sweep_by_break.get((z.meta.get("bos_idx"), z.side), False)),
+            ob_swept_previous=bool(z.meta.get("swept_previous")),
             imbalance=bool(z.meta.get("imbalance")),
             confirmed_ts=pd.Timestamp(ts[z.confirmed_idx]) + bar,
             armed_ts=pd.Timestamp(ts[z.confirmed_idx]) + bar,
@@ -756,8 +771,10 @@ def align_htf(df_5m, df_htf_state, tf, col):
 def structure_targets_at(df_15m, swings, ts, side, entry, max_targets=3):
     """Return confirmed opposing swing/liquidity targets available at ts.
 
-    Only swings whose confirmation timestamp is already <= ts are eligible.
-    No future swing can be used.
+    A swing's confirmed_idx is the first bar at whose CLOSE it is
+    knowable, so it is available only from that bar's close
+    (open ts + one 15M bar), never from its open. Only swings already
+    available at ts are eligible; no future swing can be used (A10).
     """
     ts = pd.Timestamp(ts)
     entry = float(entry)
@@ -777,9 +794,13 @@ def structure_targets_at(df_15m, swings, ts, side, entry, max_targets=3):
         if idx < 0 or idx >= len(ts_series):
             continue
 
-        confirmed_ts = ts_series.iloc[idx]
+        # Close-time availability, like align_htf: the confirmation
+        # bar's open timestamp would make the target usable up to
+        # 15 minutes before the swing could be known.
+        available_ts = ts_series.iloc[idx] + pd.Timedelta(
+            minutes=TF_MINUTES["15m"])
 
-        if confirmed_ts > ts:
+        if available_ts > ts:
             continue
 
         price = float(sw.price)
@@ -867,12 +888,20 @@ def build_context(df_5m, df_15m, df_1h, p=None, calib_end=None):
 
 
 def active_setups_at(setups, ts, side=None):
-    """Setups already confirmed and not yet expired at this instant."""
+    """Setups already confirmed and not yet expired at this instant.
+
+    A11 half-open convention, shared live and backtest: a setup is
+    live on [confirmed_ts, min(expires_ts, dead_ts)). confirmed_ts is
+    the confirmation bar's close (first eligible instant, included);
+    expires_ts/dead_ts are the instants expiry/mitigation take effect
+    (excluded), matching live_signal's `now >= expires` check. A bar
+    opening exactly at expiry or death is therefore not tradeable.
+    """
     out = []
     for s in setups:
-        if s.confirmed_ts > ts or s.expires_ts < ts:
+        if s.confirmed_ts > ts or s.expires_ts <= ts:
             continue
-        if s.dead_ts is not None and s.dead_ts < ts:
+        if s.dead_ts is not None and s.dead_ts <= ts:
             continue
         # a POI that has not been retested is not tradeable. This is the whole
         # point of the retest architecture: the setup is defined once and then
@@ -902,15 +931,16 @@ def setup_state_at(setup, ts):
     whose retest/death lies in the future relative to ts is reported as it
     stood then. Returns None before confirmation (not yet known), else
     WAITING_FOR_RETEST / READY / SETUP_MITIGATED / SETUP_EXPIRED.
-    Boundary semantics mirror active_setups_at: expiry/death strictly
-    before ts remove a setup; equality is still live.
+    Boundary semantics mirror active_setups_at (A11 half-open):
+    live on [confirmed_ts, min(expires_ts, dead_ts)), so at ts equal
+    to dead_ts/expires_ts the setup is already mitigated/expired.
     """
     if setup.confirmed_ts > ts:
         return None
     dead = setup.dead_ts
-    if dead is not None and dead < ts and dead <= setup.expires_ts:
+    if dead is not None and dead <= ts and dead <= setup.expires_ts:
         return "SETUP_MITIGATED"
-    if setup.expires_ts < ts:
+    if setup.expires_ts <= ts:
         return "SETUP_EXPIRED"
     if setup.state == "WAITING_FOR_RETEST" or (
             setup.retest_ts is not None and setup.retest_ts > ts):
