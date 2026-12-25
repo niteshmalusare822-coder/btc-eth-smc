@@ -36,6 +36,20 @@ SESSION_HOURS = None  # e.g. (7, 22) UTC. None = all hours.
 # ---------------------------------------------------------------------------
 TP_SPLIT = [0.30, 0.30, 0.40]
 
+# A17: PRE-DECLARED verdict criteria. These are validation-labelling
+# thresholds only -- they change no strategy default, gate, entry rule
+# or risk setting. PROVEN_EDGE previously required only z >= 1.0 on
+# >= 30 OOS trades, which is well inside noise. It now requires ALL of:
+#   * >= 100 out-of-sample trades,
+#   * z >= 2.0 against the matched-random mean,
+#   * positive OOS expectancy, net P&L > 0 and profit factor > 1,
+#   * walk-forward stability and non-fragile IN-SAMPLE sensitivity.
+# Anything short of that is labelled promising/fragile/unstable/no-edge,
+# never proven. Changing these numbers after seeing OOS results would
+# itself be selection on OOS, so they are fixed here in advance.
+PROVEN_EDGE_MIN_OOS_TRADES = 100
+PROVEN_EDGE_MIN_Z = 2.0
+
 
 def simulate(df, side, entry, sl, tps, start, max_hold, manage=True,
              cost_r=0.0):
@@ -47,13 +61,23 @@ def simulate(df, side, entry, sl, tps, start, max_hold, manage=True,
         after TP2  ->  stop moves to the TP1 price
     The stop never moves further away. That is checked, not assumed.
 
-    INTRABAR RULE
+    INTRABAR RULE (A18, conservative)
         The stop is tested before any target on every bar. A candle containing
         both resolves as a stop. Without tick data the adverse assumption is
         the only honest one, and it is applied to the trailed stop too, so a
         bar that reaches TP2 and then falls back through the trailed stop is
         recorded as exiting at the trailed stop rather than at TP2.
+
+        No target is credited on the fill bar itself (`start`): whether the
+        fill or the target touch came first inside that bar is unknowable
+        from OHLC, so same-bar fill+TP is never assumed. The stop IS still
+        tested on the fill bar (ambiguous same-bar = stop, no TP).
+
+        A bar that OPENS beyond the (possibly trailed) stop gaps through
+        it: the exit is that bar's open, worse than the stop level, never
+        the stop level itself.
     """
+    op = df["open"].to_numpy()
     hi = df["high"].to_numpy()
     lo = df["low"].to_numpy()
     cl = df["close"].to_numpy()
@@ -85,9 +109,19 @@ def simulate(df, side, entry, sl, tps, start, max_hold, manage=True,
     for j in range(start, last + 1):
         stopped = lo[j] <= cur_sl if side == "bull" else hi[j] >= cur_sl
         if stopped:
-            realised.append((remaining, cur_sl))
+            # Gap-through-stop: opened beyond the stop, exit at the open.
+            if side == "bull" and op[j] < cur_sl:
+                exit_px = float(op[j])
+            elif side == "bear" and op[j] > cur_sl:
+                exit_px = float(op[j])
+            else:
+                exit_px = cur_sl
+            realised.append((remaining, exit_px))
             return realised, hit, ("STOP" if not hit else "TRAILED_STOP"), j
 
+        if j == start:
+            # Fill bar: no TP credit (see INTRABAR RULE above).
+            continue
         while nxt < len(tp_px):
             reached = hi[j] >= tp_px[nxt] if side == "bull" else lo[j] <= tp_px[nxt]
             if not reached:
@@ -205,7 +239,38 @@ def _find_fill(df, side, level, start, cfg, setup=None):
     if start >= len(df) - 1:
         return None, None
 
+    # Setup deadline: min(expires_ts, dead_ts). `setup` must be the setup
+    # object; a label string (the old call-site bug, where the "OB+FVG"
+    # label was passed and expiry silently never applied) yields None.
+    deadline = None
+    for attr in ("expires_ts", "dead_ts"):
+        val = getattr(setup, attr, None)
+        if val is None:
+            continue
+        try:
+            ts_val = pd.Timestamp(val)
+        except Exception:
+            continue
+        if pd.isna(ts_val):
+            continue
+        # Normalise to naive UTC so tz-aware/naive mixes cannot raise
+        # and silently disable the expiry check below.
+        if ts_val.tzinfo is not None:
+            ts_val = ts_val.tz_convert("UTC").tz_localize(None)
+        deadline = ts_val if deadline is None else min(deadline, ts_val)
+
     if cfg.get("entry_model", "next_open") == "next_open":
+        # Market fill at this bar's open: only while the setup is live.
+        # A11 half-open: opening exactly at expiry/death is already dead.
+        if deadline is not None:
+            try:
+                bar_ts = pd.Timestamp(df["ts"].iat[start])
+                if bar_ts.tzinfo is not None:
+                    bar_ts = bar_ts.tz_convert("UTC").tz_localize(None)
+                if bar_ts >= deadline:
+                    return None, None
+            except Exception:
+                pass
         return start, float(df["open"].iat[start])
 
     lows = df["low"].to_numpy()
@@ -215,25 +280,28 @@ def _find_fill(df, side, level, start, cfg, setup=None):
     # The pending limit cannot outlive the 15M setup itself. This keeps the
     # longer retracement wait causal and aligned with live setup expiry/
     # mitigation rather than turning a historical POI into an indefinite order.
-    # A11 half-open: the setup is live on [confirmed_ts, min(expires_ts,
-    # dead_ts)), so the last fillable bar is the last bar OPENING strictly
-    # before expiry/death (side="left"); a bar opening exactly at
-    # expiry/death cannot fill, matching active_setups_at.
-    if setup is not None:
-        ts_arr = pd.to_datetime(df["ts"], errors="coerce").to_numpy()
+    # A11 half-open + A18 intrabar: the setup is live on
+    # [confirmed_ts, min(expires_ts, dead_ts)). A limit touch inside a bar
+    # cannot be timed from OHLC, so the last fillable bar is the last bar
+    # that CLOSES at or before the deadline -- a bar straddling expiry
+    # (opens before, closes after) cannot fill, because the touch may
+    # have happened after expiry. Expiry exactly at a bar close still
+    # allows that bar; expiry exactly at its open does not.
+    if deadline is not None:
         try:
-            expiry = np.datetime64(pd.Timestamp(setup.expires_ts))
-            expiry_i = int(np.searchsorted(ts_arr, expiry, side="left") - 1)
+            ts_series = pd.to_datetime(df["ts"], errors="coerce", utc=True)
+            ts_series = ts_series.dt.tz_localize(None)
+            ts_arr = ts_series.to_numpy()
+            diffs = ts_series.diff().dropna()
+            step = diffs.median() if len(diffs) else pd.Timedelta(minutes=5)
+            if not step or pd.isna(step) or step <= pd.Timedelta(0):
+                step = pd.Timedelta(minutes=5)
+            last_close_ok = np.datetime64(deadline - step)
+            expiry_i = int(np.searchsorted(ts_arr, last_close_ok,
+                                           side="right") - 1)
             last = min(last, expiry_i)
         except Exception:
             pass
-        if getattr(setup, "dead_ts", None) is not None:
-            try:
-                dead = np.datetime64(pd.Timestamp(setup.dead_ts))
-                dead_i = int(np.searchsorted(ts_arr, dead, side="left") - 1)
-                last = min(last, dead_i)
-            except Exception:
-                pass
 
     # LIVE/BACKTEST PARITY:
     # A resting forward limit is not kept alive indefinitely after price has
@@ -302,7 +370,8 @@ def _find_fill(df, side, level, start, cfg, setup=None):
 def _open_trade(symbol, df, sig_i, side, level, stop_level, atr, cfg, tf_min,
                 bias=None, setup=None, trigger=None, arm="",
                 setup_ts=None, entry_reason="", flags=None,
-                structure_targets=None):
+                structure_targets=None, setup_obj=None,
+                tp_r_multiples=None):
     """Place a resting limit at the close of sig_i, fill from sig_i+1 onward.
 
     Returns (trade_dict, reject_reason). trade_dict carries the full audit
@@ -318,7 +387,10 @@ def _open_trade(symbol, df, sig_i, side, level, stop_level, atr, cfg, tf_min,
 
     fill_cfg = dict(cfg)
     fill_cfg["_forward_entry_sl"] = stop_level
-    fill_i, entry = _find_fill(df, side, level, sig_i + 1, fill_cfg, setup=setup)
+    # A18: pass the setup OBJECT (expiry/death), not the `setup` label
+    # string -- the label made _find_fill's expiry check a silent no-op.
+    fill_i, entry = _find_fill(df, side, level, sig_i + 1, fill_cfg,
+                               setup=setup_obj)
     if fill_i is None:
         return None, "order never filled"
     if (side == "bull" and entry <= sl) or (side == "bear" and entry >= sl):
@@ -335,6 +407,21 @@ def _open_trade(symbol, df, sig_i, side, level, stop_level, atr, cfg, tf_min,
     )
     if not s.ok:
         return None, s.reason
+
+    if tp_r_multiples:
+        # A17 like-for-like baseline geometry: replay the source trade's
+        # reachable TP distances (in R, same count/order, hence the same
+        # TP_SPLIT scale-out in simulate) in this trade's direction,
+        # instead of the fixed R-ladder the strategy itself rarely gets
+        # (it uses structural targets). Sizing/costs above are unchanged.
+        dist = abs(entry - sl)
+        s.tps = [{
+            "level": f"TP{k + 1}",
+            "price": round(entry + r * dist if side == "bull"
+                           else entry - r * dist, 8),
+            "r_multiple": round(float(r), 2),
+            "reachable": True,
+        } for k, r in enumerate(tp_r_multiples) if r and float(r) > 0]
 
     # LIVE/BACKTEST PARITY: live (services/live_signal.py) returns NO_TRADE with
     # blocker NO_REACHABLE_TARGETS when every TP is unreachable. The backtest used
@@ -494,11 +581,18 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
             level = t["entry"]
             dist = abs(t["entry"] - t["sl"])
             stop = level - dist if side == "bull" else level + dist
+            # A17: same exit geometry as the source trade -- its reachable
+            # TP R-multiples, count and scale-out -- in the flipped
+            # direction. Previously matched trades silently got the fixed
+            # 1.5/2/3R ladder while the strategy got structural targets.
+            tp_rs = [tgt["r"] for tgt in (t.get("targets") or [])
+                     if tgt.get("reachable") and tgt.get("r")]
 
             tr, why = _open_trade(
                 symbol, df5, i, side, level, stop, atr[i], cfg,
                 tf_min, bias="RANDOM", setup="matched",
                 trigger="coin flip", arm=arm,
+                tp_r_multiples=tp_rs or None,
             )
             if tr:
                 trades.append(tr)
@@ -526,7 +620,9 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
             stop = level - dist if side == "bull" else level + dist
             tr, why = _open_trade(symbol, df5, i, side, level, stop, atr[i], cfg,
                                   tf_min, bias="RANDOM", setup="none",
-                                  trigger="coin flip", arm=arm)
+                                  trigger="coin flip", arm=arm,
+                                  tp_r_multiples=cfg.get(
+                                      "random_tp_r_multiples"))
             if tr:
                 trades.append(tr)
                 busy_until = tr["exit_i"]
@@ -644,7 +740,8 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
                                   "imbalance": bool(s.imbalance),
                                   "confirmation_5m": bool(arm == "smc_mtf"),
                               },
-                              structure_targets=structure_targets)
+                              structure_targets=structure_targets,
+                              setup_obj=s)
         if tr:
             # marked only on a real fill, so a sizing rejection does not
             # burn the setup
@@ -854,12 +951,14 @@ def full_report(symbol, df5, df15, df1h, cfg=None, params=None):
         arms, by_arm = [], {}
 
         rand_sl_atr_matched = cfg["rand_sl_atr"]
+        rand_tp_rs = None
         for arm in ("smc_mtf", "smc", "random"):
             arm_started_at = time.perf_counter()
 
             tr, rej = run_arm(
                 symbol, df5, ctx, arm,
-                    ({**cfg, "rand_sl_atr": rand_sl_atr_matched}
+                    ({**cfg, "rand_sl_atr": rand_sl_atr_matched,
+                      "random_tp_r_multiples": rand_tp_rs}
                      if arm == "random" else cfg),
                     lo, hi,
                 rng=np.random.default_rng(cfg["seed"])
@@ -876,6 +975,10 @@ def full_report(symbol, df5, df15, df1h, cfg=None, params=None):
             if arm == "smc_mtf":
                 rand_sl_atr_matched = _match_stop_atr(
                     df5, tr, cfg["rand_sl_atr"])
+                # A17: unmatched RANDOM also gets the strategy's exit
+                # geometry (median reachable TP R per target index),
+                # not just its stop width.
+                rand_tp_rs = _median_tp_r_multiples(tr)
 
             g = rej.pop("_gates", None)
             if g and arm == "smc_mtf":
@@ -938,31 +1041,32 @@ def full_report(symbol, df5, df15, df1h, cfg=None, params=None):
     timing_detail["walk_forward_seconds"] = round(
         time.perf_counter() - wf_started_at, 3
     )
-    # FIX C: fragility is judged on unseen bars only. Running it from `warm`
-    # mixed in-sample results into the robustness check, which flatters it.
+    # A17: sensitivity/selection runs on the IN-SAMPLE slice ONLY, on
+    # frames truncated at the split so no OOS bar can influence a fill,
+    # exit or context either. Scoring variants on OOS turns the test set
+    # into a second training set; OOS is touched exactly once, by the
+    # verdict arms above. (This reverses the old "FIX C" OOS-only
+    # sensitivity, which was selection on the test set.)
+    is5, is15, is1h = _in_sample_frames(df5, df15, df1h, split)
     sensitivity_started_at = time.perf_counter()
     out["sensitivity"] = _sensitivity(
         symbol,
-        df5,
-        df15,
-        df1h,
+        is5,
+        is15,
+        is1h,
         cfg,
         params,
+        warm,
         split,
-        n,
     )
     timing_detail["sensitivity_seconds"] = round(
         time.perf_counter() - sensitivity_started_at, 3
     )
 
-    # A/B test for structure confirmation and retest.
-    # DISABLED. It ran on the out-of-sample slice, which turns the test set
-    # into a second training set: once four variants have been scored on OOS,
-    # picking the best one is selection, not validation. Re-enable only
-    # against the in-sample slice.
-    out["structure_retest_ab"] = {
-        "disabled": "ran on OOS; re-enable against in-sample only"
-    }
+    # A/B test for structure confirmation and retest: selection, so
+    # in-sample only, on the same truncated frames.
+    out["structure_retest_ab"] = _structure_retest_ab(
+        symbol, is5, is15, is1h, cfg, params, warm, split)
 
     timeout_started_at = time.perf_counter()
     out["timeout_analysis"] = _timeout_analysis(log)
@@ -994,6 +1098,47 @@ def full_report(symbol, df5, df15, df1h, cfg=None, params=None):
     } 
 
     return out
+
+
+def _median_tp_r_multiples(trades):
+    """Median reachable TP distance (R) per target index, or None."""
+    by_idx = {}
+    for t in trades or []:
+        rs = [tgt["r"] for tgt in (t.get("targets") or [])
+              if tgt.get("reachable") and tgt.get("r")]
+        for k, r in enumerate(rs):
+            by_idx.setdefault(k, []).append(float(r))
+    if not by_idx:
+        return None
+    return [round(float(np.median(by_idx[k])), 4)
+            for k in sorted(by_idx)]
+
+
+def _in_sample_frames(df5, df15, df1h, split):
+    """Frames containing only bars that CLOSE at or before the split.
+
+    A17: sensitivity/selection must never see OOS data -- not via a
+    signal bar, a fill/exit extending past the split, or a 15M/1H bar
+    whose OHLC aggregates OOS 5M bars. df5 is cut at `split`; the
+    higher timeframes keep only bars closing by the first OOS bar open.
+    """
+    is5 = df5.iloc[:split].reset_index(drop=True)
+    try:
+        split_ts = pd.Timestamp(pd.to_datetime(df5["ts"]).iat[split])
+    except Exception:
+        return is5, df15, df1h
+
+    def _closed_by(df):
+        try:
+            ts = pd.to_datetime(df["ts"], errors="coerce")
+            diffs = ts.diff().dropna()
+            step = diffs.median() if len(diffs) else pd.Timedelta(0)
+            keep = (ts + step) <= split_ts
+            return df.loc[keep].reset_index(drop=True)
+        except Exception:
+            return df
+
+    return is5, _closed_by(df15), _closed_by(df1h)
 
 
 def matched_baseline(symbol, df5, ctx, cfg, src_trades, seeds=None):
@@ -1187,14 +1332,16 @@ def _structure_retest_ab(
     df1h,
     cfg,
     params,
-    oos_start,
-    n,
+    lo,
+    hi,
 ):
-    """Frozen OOS A/B test for structure confirmation and retest.
+    """In-sample A/B test for structure confirmation and retest (A17).
 
     BASE is the current strategy configuration. Each variant changes only
     structure-confirmation and/or retest. No source parameters are mutated.
-    All variants use exactly the same OOS window and execution engine.
+    All variants use exactly the same IN-SAMPLE window [lo, hi) and
+    execution engine; callers pass frames truncated at the split, so
+    selection here can never touch OOS bars.
     """
 
     variants = [
@@ -1227,8 +1374,8 @@ def _structure_retest_ab(
                 ctx,
                 "smc_mtf",
                 cfg,
-                oos_start,
-                n,
+                lo,
+                hi,
                 rng=np.random.default_rng(cfg["seed"]),
             )
 
@@ -1261,24 +1408,29 @@ def _structure_retest_ab(
 
     return {
         "tests": rows,
-        "oos_only": True,
+        "slice": "in_sample",
+        "in_sample_only": True,
         "note": (
-            "Frozen chronological OOS A/B test. "
-            "Only structure confirmation and retest flags change; "
-            "all other strategy parameters remain unchanged."
+            "In-sample A/B test (A17): variant selection is never scored "
+            "on out-of-sample bars. Only structure confirmation and "
+            "retest flags change; all other strategy parameters remain "
+            "unchanged."
         ),
     }
 
 
-def _sensitivity(symbol, df5, df15, df1h, cfg, params, oos_start, n):
-    """Nudge one parameter at a time, OUT OF SAMPLE ONLY.
+def _sensitivity(symbol, df5, df15, df1h, cfg, params, lo, hi):
+    """Nudge one parameter at a time, IN SAMPLE ONLY (A17).
 
     Each parameter is tested independently while all other parameters remain
-    fixed. The test uses ONLY the out-of-sample window.
+    fixed. The test uses ONLY the in-sample window [lo, hi); callers pass
+    frames truncated at the IS/OOS split. Scoring nudges on OOS and then
+    judging fragility from them is selection on the test set, so OOS is
+    never touched here.
 
     Important:
-      - The OOS end is `n`, not `n - 1`, because run_arm() uses an exclusive
-        hi_i boundary. Using n - 1 silently discarded the final 5m bar.
+      - run_arm() uses an exclusive hi_i boundary, so `hi` is the split
+        index itself.
       - Parameters that are not actually consumed by the engine are excluded.
       - Zero-trade runs are reported separately and are NOT counted as
         profitable or losing runs.
@@ -1299,7 +1451,7 @@ def _sensitivity(symbol, df5, df15, df1h, cfg, params, oos_start, n):
         # listing them separately would fake independent evidence.
         "ob_entry_mode": ["zone_edge", "50"],
         "stop_buffer_frac": [0.05, 0.10, 0.30],
-        # OOS-only experiments; production defaults remain unchanged.
+        # IS-only experiments; production defaults remain unchanged.
         "require_5m_quality_gate": [False, True],
         "require_liquidity_sweep": [False, True],
     }
@@ -1315,18 +1467,16 @@ def _sensitivity(symbol, df5, df15, df1h, cfg, params, oos_start, n):
                 # changed.
                 ctx = mtf.build_context(df5, df15, df1h, p)
 
-                # IMPORTANT:
-                # run_arm() treats hi_i as an EXCLUSIVE endpoint.
-                # Therefore `n` includes the complete OOS data through the
-                # final available bar.
+                # run_arm() treats hi_i as an EXCLUSIVE endpoint, so
+                # `hi` (the split) covers the complete in-sample slice.
                 tr, _ = run_arm(
                     symbol,
                     df5,
                     ctx,
                     "smc_mtf",
                     cfg,
-                    oos_start,
-                    n,
+                    lo,
+                    hi,
                 )
 
                 m = metrics(tr, "smc_mtf")
@@ -1334,7 +1484,7 @@ def _sensitivity(symbol, df5, df15, df1h, cfg, params, oos_start, n):
                 rows.append({
                     "param": key,
                     "value": v,
-                    "slice": "out_of_sample",
+                    "slice": "in_sample",
                     "trades": m.get("trades", 0),
                     "win_rate_pct": m.get("win_rate_pct"),
                     "profit_factor": m.get("profit_factor"),
@@ -1346,7 +1496,7 @@ def _sensitivity(symbol, df5, df15, df1h, cfg, params, oos_start, n):
                 rows.append({
                     "param": key,
                     "value": v,
-                    "slice": "out_of_sample",
+                    "slice": "in_sample",
                     "error": str(e),
                 })
 
@@ -1409,13 +1559,14 @@ def _sensitivity(symbol, df5, df15, df1h, cfg, params, oos_start, n):
 
         "fragile": fragile,
 
+        "slice": "in_sample",
         "note": (
-            "Sensitivity was measured on out-of-sample bars only. "
-            "Runs producing zero trades are excluded from the positive "
-            "ratio because they indicate that the parameter suppressed "
-            "the strategy rather than that the strategy lost money. "
-            "The OOS end index is exclusive, so n is used to include "
-            "the final available bar."
+            "Sensitivity was measured on in-sample bars only (A17); "
+            "out-of-sample bars are never used for selection or "
+            "fragility. Runs producing zero trades are excluded from "
+            "the positive ratio because they indicate that the "
+            "parameter suppressed the strategy rather than that the "
+            "strategy lost money."
         ),
     }
 
@@ -1563,10 +1714,20 @@ def _verdict(out):
     n = smc.get("trades", 0)
     e = smc.get("expectancy_inr")
 
-    def _v(code, statement, edge=None):
+    def _v(code, statement, edge=None, z=None):
         return {"verdict": code, "profitable": code == "PROVEN_EDGE",
                 "edge_vs_random_inr": edge, "statement": statement,
-                "trades_out_of_sample": n, "min_trades_required": cfg_min}
+                "trades_out_of_sample": n, "min_trades_required": cfg_min,
+                "z_vs_random": z,
+                # Pre-declared A17 criteria, echoed so a reader can see
+                # exactly what PROVEN_EDGE required for this verdict.
+                "proven_edge_criteria": {
+                    "min_oos_trades": PROVEN_EDGE_MIN_OOS_TRADES,
+                    "min_z_vs_matched_random": PROVEN_EDGE_MIN_Z,
+                    "min_profit_factor_exclusive": 1.0,
+                    "net_pnl_positive": True,
+                    "sensitivity_slice": "in_sample",
+                }}
 
     if not n:
         return _v("NO_TRADES",
@@ -1585,22 +1746,22 @@ def _verdict(out):
                   f"Positive expectancy of Rs.{e:.0f} against a random mean of "
                   f"Rs.{base['random_mean_expectancy']:.0f}, but only {n} "
                   f"out-of-sample trades against {cfg_min} required. Promising, "
-                  f"not proven.", edge)
+                  f"not proven.", edge, z)
     if n < cfg_min:
         return _v("INSUFFICIENT_SAMPLE",
                   f"Only {n} out-of-sample trades, {cfg_min} required. "
                   f"Expectancy Rs.{e:.0f} against a random mean of "
                   f"Rs.{base['random_mean_expectancy']:.0f}, but at this sample "
-                  f"size that difference is not evidence of anything.", edge)
+                  f"size that difference is not evidence of anything.", edge, z)
     if e <= 0:
         return _v("NO_EDGE",
                   f"Expectancy is Rs.{e:.0f} per trade after fees, slippage and "
-                  f"funding. Losing money slowly is still losing money.", edge)
+                  f"funding. Losing money slowly is still losing money.", edge, z)
     if edge <= 0:
         return _v("NO_EDGE",
                   f"Positive P&L, but a coin flip on the same bars with the same "
                   f"stops averages Rs.{base['random_mean_expectancy']:.0f} against "
-                  f"this strategy's Rs.{e:.0f}. Not an edge.", edge)
+                  f"this strategy's Rs.{e:.0f}. Not an edge.", edge, z)
 
     # A relative edge is not enough for a trading system. Require direct
     # profitability before the final verdict can become PROVEN_EDGE.
@@ -1612,22 +1773,32 @@ def _verdict(out):
             f"Relative edge is positive, but OOS net P&L is Rs.{float(net_oos or 0):.0f} "
             f"and profit factor is {pf_oos if pf_oos is not None else 'n/a'}. "
             "Do not treat a relative edge as a profitable strategy.",
-            edge,
+            edge, z,
         )
-    if z is not None and z < 1.0:
+    if n < PROVEN_EDGE_MIN_OOS_TRADES:
+        return _v("PROMISING_BUT_INSUFFICIENT_SAMPLE",
+                  f"Positive, profitable and ahead of the matched random "
+                  f"mean, but only {n} out-of-sample trades against the "
+                  f"pre-declared {PROVEN_EDGE_MIN_OOS_TRADES} required for "
+                  f"PROVEN_EDGE. Promising, not proven.", edge, z)
+    if z is None or z < PROVEN_EDGE_MIN_Z:
         return _v("FRAGILE",
                   f"Beats the random mean by Rs.{edge:.0f}, but the random "
                   f"distribution has a standard deviation of Rs.{sd:.0f}. "
-                  f"That is {z} sigma, well inside noise.", edge)
+                  f"That is {z} sigma, below the pre-declared "
+                  f"{PROVEN_EDGE_MIN_Z} sigma required for PROVEN_EDGE.",
+                  edge, z)
     if wf["folds_scored"] and wf["folds_beating_random"] < wf["folds_scored"] - 1:
         return _v("UNSTABLE",
                   f"Beats random overall but only in "
                   f"{wf['folds_beating_random']}/{wf['folds_scored']} scored "
-                  f"walk-forward folds. The edge does not persist.", edge)
+                  f"walk-forward folds. The edge does not persist.", edge, z)
     if sens.get("fragile"):
         return _v("FRAGILE",
                   "Edge exists at the chosen parameters and collapses when they "
-                  "are nudged. That is a fitted result, not a discovered one.", edge)
+                  "are nudged in-sample. That is a fitted result, not a "
+                  "discovered one.", edge, z)
     return _v("PROVEN_EDGE",
               f"Rs.{edge:.0f} per trade over the matched random mean ({z} sigma), "
-              f"stable across folds and parameter nudges, on {n} trades.", edge)
+              f"profitable net of costs, stable across folds and in-sample "
+              f"parameter nudges, on {n} out-of-sample trades.", edge, z)
