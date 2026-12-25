@@ -215,18 +215,22 @@ def _find_fill(df, side, level, start, cfg, setup=None):
     # The pending limit cannot outlive the 15M setup itself. This keeps the
     # longer retracement wait causal and aligned with live setup expiry/
     # mitigation rather than turning a historical POI into an indefinite order.
+    # A11 half-open: the setup is live on [confirmed_ts, min(expires_ts,
+    # dead_ts)), so the last fillable bar is the last bar OPENING strictly
+    # before expiry/death (side="left"); a bar opening exactly at
+    # expiry/death cannot fill, matching active_setups_at.
     if setup is not None:
         ts_arr = pd.to_datetime(df["ts"], errors="coerce").to_numpy()
         try:
             expiry = np.datetime64(pd.Timestamp(setup.expires_ts))
-            expiry_i = int(np.searchsorted(ts_arr, expiry, side="right") - 1)
+            expiry_i = int(np.searchsorted(ts_arr, expiry, side="left") - 1)
             last = min(last, expiry_i)
         except Exception:
             pass
         if getattr(setup, "dead_ts", None) is not None:
             try:
                 dead = np.datetime64(pd.Timestamp(setup.dead_ts))
-                dead_i = int(np.searchsorted(ts_arr, dead, side="right") - 1)
+                dead_i = int(np.searchsorted(ts_arr, dead, side="left") - 1)
                 last = min(last, dead_i)
             except Exception:
                 pass
