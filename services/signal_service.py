@@ -317,7 +317,7 @@ def _calculate_atr(df: pd.DataFrame, period: int = 14) -> float:
     tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
     return float(tr.rolling(window=period).mean().iloc[-1])
 
-def build_signal(symbol: str) -> dict:
+def _build_signal_legacy(symbol: str) -> dict:
     """खरे सिग्नल जनरेट करणारे फंक्शन, जे ATR सह size_position ला कॉल करते."""
     try:
         # 1. डेटा लोड करा (5m, 15m, 1h)
@@ -428,3 +428,15 @@ def build_signal(symbol: str) -> dict:
         import traceback
         traceback.print_exc()
         return {"symbol": symbol, "action": "NO_TRADE", "reason": f"System Error: {str(e)}"}
+
+
+# --- DEPRECATED / DORMANT -------------------------------------------------
+# This module is NOT the live signal path (app.py imports build_signal
+# from services.live_signal). The legacy implementation above returned
+# tradeable=True even for NO_TRADE and lacks stale/touch/cost gates.
+# Guard: any accidental wiring can never mark a signal tradeable.
+def build_signal(symbol: str) -> dict:
+    result = _build_signal_legacy(symbol)
+    if isinstance(result, dict):
+        result = {**result, "tradeable": False, "deprecated": True}
+    return result
