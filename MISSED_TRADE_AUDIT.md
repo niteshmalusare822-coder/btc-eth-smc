@@ -8,15 +8,15 @@
 A) Unique setups by final outcome (what actually happened to each setup)
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
-    2485  SETUP_MITIGATED
+    2490  SETUP_MITIGATED
     1926  SETUP_EXPIRED
      432  HTF_NEUTRAL
-      41  AWAITING_RETEST
-      12  WEAK_5M_CONFIRMATION
+      39  AWAITING_RETEST
+       9  WEAK_5M_CONFIRMATION
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   SETUP_MITIGATED  (2485)
+   SETUP_MITIGATED  (2490)
       file : mtf_engine.py / poi_factors.py
       where: PARAMS['kill_on'] and update_zones()
       find : grep -n "kill_on\|def update_zones" mtf_engine.py poi_factors.py
@@ -36,7 +36,7 @@ D) Where to look (report only, nothing here is applied automatically)
       find : grep -n "def htf_bias_series" mtf_engine.py
       try  : Quality filter. Do not relax.
 
-   AWAITING_RETEST  (41)
+   AWAITING_RETEST  (39)
       file : mtf_engine.py
       where: PARAMS['require_retest'], retest_max_wait
       find : grep -n "require_retest\|retest_max_wait" mtf_engine.py
