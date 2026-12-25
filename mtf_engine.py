@@ -235,6 +235,119 @@ class Setup:
     poi_quality: str = "OB"   # OB | OB+FVG
 
 
+def _zone_identity(z):
+    """Stable identity of one underlying zone event (A14)."""
+    return (z.kind, z.side, int(z.formed_idx), float(z.top), float(z.bottom))
+
+
+def _dedupe_zones(zones):
+    """Drop duplicate records of the same zone event, keep distinct zones.
+
+    The same OB candle can be found for two BOS events, and early
+    displacement POIs can duplicate a BOS OB/FVG. Identity is
+    kind+side+formed bar+bounds; among duplicates the record carrying
+    BOS lineage wins, then the earliest confirmation. Zones differing
+    in formed bar or bounds are distinct legitimate zones and survive.
+    """
+    best = {}
+    order = []
+    for z in zones:
+        key = _zone_identity(z)
+        if key not in best:
+            best[key] = z
+            order.append(key)
+            continue
+        cur = best[key]
+        cur_rank = (0 if "bos_idx" in cur.meta else 1, cur.confirmed_idx)
+        new_rank = (0 if "bos_idx" in z.meta else 1, z.confirmed_idx)
+        if new_rank < cur_rank:
+            best[key] = z
+    return [best[k] for k in order]
+
+
+def setup_identity(s):
+    """Stable setup identity across scans (A14).
+
+    Keyed on the underlying OB event (side, OB candle timestamp, zone
+    bounds, entry), NOT confirmed_ts: the same setup re-detected on a
+    later scan, or re-armed by a second BOS off the same OB, is the
+    same setup. Distinct zones/timestamps remain distinct.
+    """
+    return (s.side, s.ts, float(s.zone_top), float(s.zone_bottom),
+            float(s.entry_level))
+
+
+def _dedupe_setups(setups):
+    """Keep the earliest-confirmed record per setup identity (A14)."""
+    seen = {}
+    for s in sorted(setups, key=lambda x: x.confirmed_ts):
+        seen.setdefault(setup_identity(s), s)
+    return sorted(seen.values(), key=lambda x: x.confirmed_ts)
+
+
+def _choose_fvg_candidate(candidates, break_obs):
+    """Deterministically choose which eligible FVG a BOS adopts (A2).
+
+    All eligible candidates in the window are evaluated. A candidate
+    that strictly overlaps an OB from the same BOS is preferred
+    (largest overlap wins, earliest formed breaks ties) so a later
+    overlapping FVG is not starved by an earlier non-overlapping one.
+    If none overlaps, the earliest candidate is adopted, preserving
+    the previous FVG-as-POI behaviour.
+    """
+    if not candidates:
+        return None
+    def overlap(f):
+        best = 0.0
+        for ob in break_obs:
+            best = max(best, min(float(ob.top), float(f.top))
+                       - max(float(ob.bottom), float(f.bottom)))
+        return best
+    scored = [(overlap(f), -f.formed_idx, f) for f in candidates]
+    best_overlap = max(x[0] for x in scored)
+    if best_overlap > 0:
+        return max((x for x in scored if x[0] == best_overlap),
+                   key=lambda x: x[1])[2]
+    return candidates[0]
+
+
+def _adopt_fvgs(obs, fvgs, breaks, look, floor_atr, rng):
+    """Adopt at most one FVG per BOS; each FVG consumed at most once.
+
+    Mutates obs (appends adopted FVGs) and the adopted FVGs'
+    confirmed_idx/from_break_idx, exactly as the previous inline loop
+    did for the first candidate — except candidate selection now
+    evaluates the whole eligible window (A2).
+    """
+    claimed = {(z.kind, z.formed_idx) for z in obs}
+    for ev in breaks:
+        candidates = []
+        for f in fvgs:
+            if f.side != ev.side:
+                continue
+            if not (ev.idx - look <= f.formed_idx <= ev.idx):
+                continue
+            if ("fvg", f.formed_idx) in claimed:
+                continue
+            if floor_atr > 0:
+                a = rng[f.formed_idx]
+                if not np.isfinite(a) or a <= 0 or (f.top - f.bottom) < floor_atr * a:
+                    continue
+            candidates.append(f)
+        break_obs = [z for z in obs if z.kind == "ob"
+                     and z.meta.get("bos_idx") == ev.idx and z.side == ev.side]
+        chosen = _choose_fvg_candidate(candidates, break_obs)
+        if chosen is None:
+            continue
+        # the gap becomes tradeable only once the break confirmed it
+        chosen.confirmed_idx = max(chosen.confirmed_idx, ev.idx)
+        chosen.meta["from_break_idx"] = ev.idx
+        obs.append(chosen)
+        claimed.add(("fvg", chosen.formed_idx))
+    return obs
+
+
+
 def find_setups(df_15m, p=None, calib_end=None):
     """Displacement/BOS -> OB or FVG POI, with liquidity sweep as context.
 
@@ -302,6 +415,9 @@ def find_setups(df_15m, p=None, calib_end=None):
         # Preserve early FVGs when OB is disabled; the old clear deleted them.
         obs = [z for z in obs if z.kind != "ob"]
 
+    # A14: one record per underlying zone event before pairing/lifecycle.
+    obs = _dedupe_zones(obs)
+
     # ── FVG AS A POI IN ITS OWN RIGHT ───────────────────────────────────
     # An FVG only qualifies when it was left BY the displacement leg that
     # broke structure: same side, formed at or before the break, and inside
@@ -312,25 +428,7 @@ def find_setups(df_15m, p=None, calib_end=None):
         look = int(p.get("ob_lookback", 30))
         floor_atr = float(p.get("fvg_min_size_atr", 0.0))
         rng = (df["high"] - df["low"]).rolling(14, min_periods=5).mean().to_numpy()
-        claimed = {(z.kind, z.formed_idx) for z in obs}
-        for ev in kept:
-            for f in fvgs:
-                if f.side != ev.side:
-                    continue
-                if not (ev.idx - look <= f.formed_idx <= ev.idx):
-                    continue
-                if ("fvg", f.formed_idx) in claimed:
-                    continue
-                if floor_atr > 0:
-                    a = rng[f.formed_idx]
-                    if not np.isfinite(a) or a <= 0 or (f.top - f.bottom) < floor_atr * a:
-                        continue
-                # the gap becomes tradeable only once the break confirmed it
-                f.confirmed_idx = max(f.confirmed_idx, ev.idx)
-                f.meta["from_break_idx"] = ev.idx
-                obs.append(f)
-                claimed.add(("fvg", f.formed_idx))
-                break
+        obs = _adopt_fvgs(obs, fvgs, kept, look, floor_atr, rng)
 
     obs.sort(key=lambda z: z.confirmed_idx)
 
@@ -367,11 +465,14 @@ def find_setups(df_15m, p=None, calib_end=None):
 
     # Tradeable only when an OB and FVG from the same BOS have strict overlap.
     ob_fvg_pairs = {}
+    paired_fvg_ids = set()
     for ob in obs:
         if ob.kind != "ob":
             continue
         bos_idx = ob.meta.get("bos_idx")
         for fvg in fvgs:
+            if id(fvg) in paired_fvg_ids:
+                continue
             if fvg.side != ob.side or fvg.meta.get("from_break_idx") != bos_idx:
                 continue
             if fvg.confirmed_idx > ob.confirmed_idx:
@@ -380,6 +481,7 @@ def find_setups(df_15m, p=None, calib_end=None):
             bottom = max(float(ob.bottom), float(fvg.bottom))
             if top > bottom:
                 ob_fvg_pairs[id(ob)] = (fvg, top, bottom)
+                paired_fvg_ids.add(id(fvg))
                 break
 
     # ── RETEST DETECTION ────────────────────────────────────────────────
@@ -434,7 +536,9 @@ def find_setups(df_15m, p=None, calib_end=None):
             state=("RETESTED" if id(z) in retest_idx else "WAITING_FOR_RETEST" if p.get("require_retest") else "READY"),
             dead_ts=(pd.Timestamp(ts[z.dead_idx]) + bar if z.dead_idx is not None else None),
         ))
-    setups.sort(key=lambda s: s.confirmed_ts)
+    # A14: same underlying setup via two BOS events / repeated scans
+    # is one setup; earliest confirmation wins.
+    setups = _dedupe_setups(setups)
     # report the latest usable threshold value, not the whole series
     last = pd.Series(thr).dropna()
     return setups, (float(last.iat[-1]) if len(last) else float("nan"))
