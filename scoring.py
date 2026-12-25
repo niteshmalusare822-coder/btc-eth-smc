@@ -4,7 +4,7 @@ scoring.py — location filter, confluence score, stop validation.
 REPLACES THE HARD AND GATE
 --------------------------
 The old model demanded 1H bias AND 15M setup AND 5M trigger simultaneously.
-On 36 days of real ETH data all three aligned 23 times and produced 5 trades.
+On 36 days of real ETH data the required gates passed 23 times and produced 5 trades.
 The gate counters showed 2,565 bars with a valid 1H bias and 1,118 with a live
 15M setup, so the components were firing; they simply never coincided.
 

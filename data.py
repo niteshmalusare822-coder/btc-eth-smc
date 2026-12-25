@@ -335,6 +335,45 @@ def clamp_bars(
     )
 
 
+
+def _epoch_ts_to_datetime(series, timeframe, unit_hint=None):
+    """Validate raw epoch timestamps BEFORE any unsafe conversion.
+
+    Returns (datetime series, hard_failures). Missing, malformed,
+    non-finite, or magnitude-inconsistent timestamps become NaT and are
+    recorded as corruption evidence; they must never crash the fetch
+    (e.g. float("bad")) or be silently dropped by _clean.
+    """
+    label = timeframe or "?"
+    numeric = pd.to_numeric(series, errors="coerce")
+    values = numeric.to_numpy(dtype=float)
+    finite = np.isfinite(values)
+    failures = []
+    if not finite.all():
+        failures.append(
+            f"{label}: missing/unparseable timestamps in raw data")
+    unit = unit_hint
+    if unit is None:
+        first_finite = values[finite][0] if finite.any() else 0.0
+        unit = "ms" if first_finite > 10 ** 12 else "s"
+    # A page uses one epoch unit; values on the other side of the
+    # seconds/milliseconds boundary are malformed, not convertible.
+    if unit == "ms":
+        consistent = finite & (values > 10 ** 12)
+    else:
+        consistent = finite & (values <= 10 ** 12)
+    if finite.any() and not consistent[finite].all():
+        failures.append(
+            f"{label}: inconsistent timestamp magnitude in raw data")
+    safe = np.where(consistent, values, np.nan)
+    converted = pd.to_datetime(
+        pd.Series(safe, index=series.index), unit=unit, errors="coerce")
+    if converted.isna().sum() > int((~consistent).sum()):
+        failures.append(
+            f"{label}: missing/unparseable timestamps in raw data")
+    return converted, list(dict.fromkeys(failures))
+
+
 # =============================================================================
 # COINDCX PAGE FETCH
 # =============================================================================
@@ -388,6 +427,10 @@ def _page_coindcx(
     missing_volume = 0
 
     for candle in candles:
+
+        if not isinstance(candle, dict):
+            skipped += 1
+            continue
 
         ts = candle.get(
             "time",
@@ -457,21 +500,12 @@ def _page_coindcx(
         columns=["ts"] + OHLC,
     )
 
-    first_timestamp = float(df["ts"].iloc[0])
-
-    unit = (
-        "ms"
-        if first_timestamp > 10 ** 12
-        else "s"
-    )
-
-    df["ts"] = pd.to_datetime(
-        df["ts"],
-        unit=unit,
-        errors="coerce",
-    )
+    df["ts"], ts_failures = _epoch_ts_to_datetime(df["ts"], timeframe)
 
     cleaned = _clean(df, timeframe=timeframe, raw=True)
+    for failure in ts_failures:
+        if failure not in cleaned.attrs["hard_failures"]:
+            cleaned.attrs["hard_failures"].append(failure)
     if skipped:
         cleaned.attrs["hard_failures"].append(
             f"{timeframe}: {skipped} raw candles missing fields")
@@ -610,18 +644,38 @@ def _page_ccxt(
     if not rows:
         return None
 
+    # A13: malformed rows (wrong shape / non-sequence) are corruption
+    # evidence, not a crash or a silent drop.
+    valid_rows = []
+    malformed = 0
+    for row in rows:
+        if isinstance(row, (list, tuple)) and len(row) >= 6:
+            valid_rows.append(list(row[:6]))
+        else:
+            malformed += 1
+
+    if not valid_rows:
+        empty = pd.DataFrame(columns=["ts"] + OHLC)
+        empty.attrs["hard_failures"] = [
+            f"{timeframe}: {malformed} malformed raw candles"]
+        return empty
+
     df = pd.DataFrame(
-        rows,
+        valid_rows,
         columns=["ts"] + OHLC,
     )
 
-    df["ts"] = pd.to_datetime(
-        df["ts"],
-        unit="ms",
-        errors="coerce",
-    )
+    df["ts"], ts_failures = _epoch_ts_to_datetime(
+        df["ts"], timeframe, unit_hint="ms")
 
-    return _clean(df, timeframe=timeframe, raw=True)
+    cleaned = _clean(df, timeframe=timeframe, raw=True)
+    for failure in ts_failures:
+        if failure not in cleaned.attrs["hard_failures"]:
+            cleaned.attrs["hard_failures"].append(failure)
+    if malformed:
+        cleaned.attrs["hard_failures"].append(
+            f"{timeframe}: {malformed} malformed raw candles")
+    return cleaned
 
 
 # =============================================================================

@@ -120,7 +120,7 @@ def test_decide_aligned_without_trigger():
 def test_funnel_stages_mirror_decide_gates():
     gates = {"total_5m_bars": 100, "valid_1h_bias": 80,
              "matching_15m_setup": 40, "quality_5m_pass": 25,
-             "all_three_aligned": 25, "matching_5m_trigger": 7,
+             "required_gates_pass": 25, "matching_5m_trigger": 7,
              "signals_generated": 20, "rejected_by_cost_gate": 5,
              "entries_filled": 9}
     out = B._funnel({"all": gates})["all"]
@@ -128,7 +128,7 @@ def test_funnel_stages_mirror_decide_gates():
     assert stages["valid 1H bias"] == 80
     assert stages["15M setup live"] == 40
     assert stages["5M quality pass"] == 25
-    assert stages["all three aligned"] == 25
+    assert stages["required gates pass (1H bias + 15M setup + 5M quality)"] == 25
     assert stages["cost gate pass"] == 15
     # Trigger is informational only, never a funnel stage.
     assert "5M trigger" not in stages
@@ -171,8 +171,12 @@ def _fetch(monkeypatch, candles, target=10):
                                  now=_BASE_TS + 10 * 300)
 
 
-def _finish_with_meta(meta):
-    frames = {"5m": _clean(), "15m": _clean(), "1h": _clean()}
+def _finish_with_meta(df, meta):
+    """Genuine fetch-to-finalization: the ACTUAL fetched/cleaned 5m
+    dataframe and its metadata go into _finish(), not fresh frames."""
+    fetched = df if df is not None else pd.DataFrame(
+        columns=["ts", "open", "high", "low", "close", "volume"])
+    frames = {"5m": fetched, "15m": _clean(), "1h": _clean()}
     metas = {tf: {"short_by": 0, "requested_bars": 10, "actual_bars": 10}
              for tf in frames}
     metas["5m"] = {**metas["5m"], **meta}
@@ -200,7 +204,7 @@ def test_e2e_clean_coindcx_page_no_hard_failures(monkeypatch):
 def test_e2e_corrupt_coindcx_page_quarantined(monkeypatch, mutate):
     df, meta = _fetch(monkeypatch, _candles(mutate=mutate))
     assert meta["hard_failures"], "raw corruption evidence lost in _clean"
-    result, finish_meta = _finish_with_meta(meta)
+    result, finish_meta = _finish_with_meta(df, meta)
     assert result is None
     assert finish_meta["status"] == "NO_DATA"
     assert finish_meta["hard_failures"]
@@ -229,7 +233,7 @@ def test_e2e_corrupt_ccxt_page_quarantined(monkeypatch):
     df, meta = D.fetch_ohlcv_history("bybit", "BTC", "5m", 10,
                                      now=_BASE_TS + 10 * 300)
     assert any("non-finite" in f for f in meta["hard_failures"])
-    result, finish_meta = _finish_with_meta(meta)
+    result, finish_meta = _finish_with_meta(df, meta)
     assert result is None and finish_meta["status"] == "NO_DATA"
 
 
@@ -237,3 +241,68 @@ def test_infinite_volume_is_hard_failure_direct():
     bad = _clean()
     bad.loc[0, "volume"] = float("inf")
     assert any("volume" in f for f in D.ohlcv_hard_failures(bad, "5m"))
+
+
+# --- Post-merge review: malformed timestamps must not crash or vanish -----
+
+@pytest.mark.parametrize("mutate", [
+    lambda r: r[0].__setitem__("time", "not-a-timestamp"),   # first ts
+    lambda r: r[4].__setitem__("time", "not-a-timestamp"),   # later ts
+    lambda r: r[0].__setitem__("time", float("inf")),         # inf first
+    lambda r: r[4].__setitem__("time", float("nan")),         # NaN later
+    lambda r: r[4].__setitem__("time", (_BASE_TS + 1200) * 1000),  # ms in s page
+    lambda r: r.__setitem__(4, "garbage-candle"),             # non-dict candle
+])
+def test_e2e_malformed_coindcx_timestamp_quarantined(monkeypatch, mutate):
+    # Must not raise (previously float(df["ts"].iloc[0]) crashed on a
+    # malformed first timestamp) and must not silently drop the row.
+    df, meta = _fetch(monkeypatch, _candles(mutate=mutate))
+    assert meta["hard_failures"], "timestamp corruption evidence lost"
+    result, finish_meta = _finish_with_meta(df, meta)
+    assert result is None
+    assert finish_meta["status"] == "NO_DATA"
+    assert finish_meta["hard_failures"]
+
+
+def _fetch_ccxt(monkeypatch, rows):
+    class _Exchange:
+        def fetch_ohlcv(self, *a, **k):
+            return rows
+
+    monkeypatch.setattr(D, "_get_ccxt_exchange", lambda venue: _Exchange())
+    monkeypatch.setattr(D, "_resolve_ccxt_symbol",
+                        lambda exchange, symbol: "BTC/USDT:USDT")
+    monkeypatch.setattr(D.time, "sleep", lambda *_: None)
+    return D.fetch_ohlcv_history("bybit", "BTC", "5m", 10,
+                                 now=_BASE_TS + 10 * 300)
+
+
+def _ccxt_rows(mutate=None):
+    rows = [[(_BASE_TS + i * 300) * 1000, 100.0, 101.0, 99.0, 100.5, 10.0]
+            for i in range(10)]
+    if mutate:
+        mutate(rows)
+    return rows
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda r: r[0].__setitem__(0, "not-a-timestamp"),   # first ts
+    lambda r: r[4].__setitem__(0, "not-a-timestamp"),   # later ts
+    lambda r: r[4].__setitem__(0, float("inf")),         # inf ts
+    lambda r: r[4].__setitem__(0, _BASE_TS + 1200),      # seconds in ms page
+    lambda r: r.__setitem__(4, [1, 2, 3]),               # malformed row shape
+    lambda r: r.__setitem__(4, None),                    # null row
+])
+def test_e2e_malformed_ccxt_timestamp_quarantined(monkeypatch, mutate):
+    df, meta = _fetch_ccxt(monkeypatch, _ccxt_rows(mutate))
+    assert meta["hard_failures"], "CCXT timestamp corruption evidence lost"
+    result, finish_meta = _finish_with_meta(df, meta)
+    assert result is None
+    assert finish_meta["status"] == "NO_DATA"
+    assert finish_meta["hard_failures"]
+
+
+def test_e2e_clean_ccxt_page_no_hard_failures(monkeypatch):
+    df, meta = _fetch_ccxt(monkeypatch, _ccxt_rows())
+    assert df is not None and len(df) == 10
+    assert meta["hard_failures"] == []

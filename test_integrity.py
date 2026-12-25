@@ -601,13 +601,13 @@ def test_walk_forward_reports_periods_and_seeds(report):
 def test_gate_counters_expanded(report):
     g = report["gate_counters"]["out_of_sample"]
     for k in ("total_5m_bars", "valid_1h_bias", "matching_15m_setup",
-              "matching_5m_trigger", "all_three_aligned", "entry_level_touched",
+              "matching_5m_trigger", "required_gates_pass", "entry_level_touched",
               "signals_generated", "entries_filled", "rejected_by_sizing",
               "expired_setup", "duplicate_signal_rejected"):
         assert k in g, k
-    assert g["all_three_aligned"] <= min(g["valid_1h_bias"],
+    assert g["required_gates_pass"] <= min(g["valid_1h_bias"],
                                          g["matching_15m_setup"])
-    assert g["entry_level_touched"] <= g["all_three_aligned"]
+    assert g["entry_level_touched"] <= g["required_gates_pass"]
     assert g["entries_filled"] <= g["signals_generated"]
 
 

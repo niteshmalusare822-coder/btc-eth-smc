@@ -443,7 +443,7 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
     gates = {"total_5m_bars": 0, "bars_with_atr": 0, "bars_not_busy": 0,
              "valid_1h_bias": 0, "matching_15m_setup": 0,
              "quality_5m_pass": 0,
-             "matching_5m_trigger": 0, "all_three_aligned": 0,
+             "matching_5m_trigger": 0, "required_gates_pass": 0,
              "entry_level_touched": 0, "entry_level_touched_applies": False,
              "signals_generated": 0, "entries_filled": 0,
              "rejected_by_sizing": 0, "expired_setup": 0,
@@ -551,14 +551,14 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
         # A15: funnel mirrors decide() gates — bias -> live same-side 15M
         # setup -> 5M quality. The 5M trigger is informational only
         # (decide() ignores it) and counts direction-matched triggers
-        # only; it must not gate "all three aligned".
+        # only; it must not gate required_gates_pass.
         has_trig = ctx["trigger"][i] == want and want is not None
         if has_trig:
             gates["matching_5m_trigger"] += 1
         quality_pass = bool(ctx["quality"][i])
         if has_bias and live_now and quality_pass:
             gates["quality_5m_pass"] += 1
-            gates["all_three_aligned"] += 1
+            gates["required_gates_pass"] += 1
             # Only meaningful under a limit entry model. With next_open the
             # order fills at the following bar's open regardless of whether
             # price touched the level, so a touch counter reported a constant
@@ -1511,8 +1511,8 @@ def _funnel(gate_report):
             ("valid 1H bias", g.get("valid_1h_bias", 0)),
             ("15M setup live", g.get("matching_15m_setup", 0)),
             ("5M quality pass", g.get("quality_5m_pass",
-                                       g.get("all_three_aligned", 0))),
-            ("all three aligned", g.get("all_three_aligned", 0)),
+                                       g.get("required_gates_pass", 0))),
+            ("required gates pass (1H bias + 15M setup + 5M quality)", g.get("required_gates_pass", 0)),
             ("signals generated", g.get("signals_generated", 0)),
             ("cost gate pass", max(
                 g.get("signals_generated", 0)
