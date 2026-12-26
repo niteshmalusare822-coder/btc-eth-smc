@@ -127,6 +127,83 @@ def cached(key, ttl, fn):
     return val, False
 
 
+_refresh_errors = {}
+
+
+def _refresh_in_background(key, fn):
+    """Start one background refresh for key; True if this call started it.
+
+    Shares _inflight with cached(), so a background refresh and a
+    synchronous caller for the same key never compute twice. A failed
+    refresh keeps the previous cached value (stale beats nothing) and
+    records the error for observability instead of poisoning the cache.
+    """
+    with _lock:
+        if key in _inflight:
+            return False
+        event = threading.Event()
+        _inflight[key] = event
+
+    def run():
+        try:
+            val = fn()
+        except BaseException as e:  # keep serving the stale value
+            with _lock:
+                _refresh_errors[key] = (time.time(), str(e))
+                _inflight.pop(key, None)
+            event.set()
+            return
+        with _lock:
+            _cache[key] = (time.time(), val)
+            _refresh_errors.pop(key, None)
+            _inflight.pop(key, None)
+        event.set()
+
+    threading.Thread(target=run, daemon=True,
+                     name=f"swr-refresh-{key!r}").start()
+    return True
+
+
+def cached_swr(key, ttl, fn, wait_if_missing=True):
+    """Stale-while-revalidate variant of cached().
+
+    Returns (value, info) where info carries from_cache / stale /
+    age_sec / refreshing / pending so callers can label staleness
+    honestly instead of hiding it.
+
+    - Fresh hit: served as-is.
+    - Stale hit: served immediately; one background refresh starts.
+    - Miss: computed synchronously when wait_if_missing (signals: the
+      dashboard needs a first answer), otherwise a background
+      computation starts and (None, pending info) is returned so the
+      caller can answer 202 instead of holding the request open for a
+      multi-minute report.
+    """
+    now = time.time()
+    with _lock:
+        hit = _cache.get(key)
+        inflight = key in _inflight
+    if hit is not None:
+        age = now - hit[0]
+        if age < ttl:
+            return hit[1], {"from_cache": True, "stale": False,
+                            "age_sec": round(age, 1),
+                            "refreshing": inflight, "pending": False}
+        started = _refresh_in_background(key, fn)
+        return hit[1], {"from_cache": True, "stale": True,
+                        "age_sec": round(age, 1),
+                        "refreshing": started or inflight,
+                        "pending": False}
+    if not wait_if_missing:
+        started = _refresh_in_background(key, fn)
+        return None, {"from_cache": False, "stale": False, "age_sec": None,
+                      "refreshing": True, "pending": True,
+                      "refresh_started": started}
+    val, from_cache = cached(key, ttl, fn)
+    return val, {"from_cache": from_cache, "stale": False, "age_sec": 0.0,
+                 "refreshing": False, "pending": False}
+
+
 
 
 
@@ -421,15 +498,29 @@ def signal_one(symbol):
 @app.route("/api/signals")
 def signals():
     out = []
+    stale_count = 0
     for s in SYMBOLS:
         try:
-            res, _ = cached(("sig", s), SIGNAL_TTL, lambda s=s: build_signal(s))
-            _observe_paper(res)
-            out.append(_with_live_price(res, s))
+            # SWR: a stale per-symbol result is served immediately with
+            # its age while one background refresh recomputes it, so a
+            # TTL expiry no longer makes one poll take 24-45s. First-ever
+            # computation (no cache) still waits, as before. Paper
+            # observation only sees fresh results, never stale repeats.
+            res, info = cached_swr(("sig", s), SIGNAL_TTL,
+                                   lambda s=s: build_signal(s))
+            if not info["stale"]:
+                _observe_paper(res)
+            else:
+                stale_count += 1
+            row = _with_live_price(res, s)
+            row["cache_stale"] = info["stale"]
+            row["cache_age_sec"] = info["age_sec"]
+            out.append(row)
         except Exception as e:
             traceback.print_exc()
             out.append({"symbol": s, "action": "NO_TRADE", "error": str(e)})
     return jsonify({"generated_at": int(time.time()), "results": out,
+                    "stale_results": stale_count,
                     "actionable": sum(1 for r in out
                                       if r.get("action") in ("BUY", "SELL")
                                       and r.get("tradeable"))})
@@ -448,8 +539,19 @@ def report(symbol):
         return jsonify({"error": f"symbol must be one of {SYMBOLS}"}), 400
     try:
         bars = D.clamp_bars(request.args.get("bars", REPORT_BARS_5M))
-        res, hit = cached(("rep", symbol, bars), REPORT_TTL,
-                          lambda: build_report(symbol, bars))
+        # SWR: never hold this request open for a multi-minute report.
+        # A previous report is served immediately (labelled stale with
+        # its age past REPORT_TTL) while one background refresh runs;
+        # with nothing cached yet, computation starts in the background
+        # and the caller gets 202 pending to poll/retry against.
+        res, info = cached_swr(("rep", symbol, bars), REPORT_TTL,
+                               lambda: build_report(symbol, bars),
+                               wait_if_missing=False)
+        if info["pending"]:
+            return jsonify({"symbol": symbol, "status": "computing",
+                            "pending": True, "retry_after_sec": 15,
+                            "from_cache": False, "stale": False}), 202
+        hit = info["from_cache"]
         want = request.args.get("trades") in ("1", "true", "yes")
         payload = dict(res)
         if not want:
@@ -460,7 +562,11 @@ def report(symbol):
             except ValueError:
                 lim = 200
             payload["trade_log"] = (payload.get("trade_log") or [])[:lim]
-        return jsonify({**payload, "from_cache": hit})
+        return jsonify({**payload, "from_cache": hit,
+                        "stale": info["stale"],
+                        "cache_age_sec": info["age_sec"],
+                        "refreshing": info["refreshing"],
+                        "pending": False})
     except Exception as e:
         traceback.print_exc()
         return jsonify({"error": str(e)}), 500

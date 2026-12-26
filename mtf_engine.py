@@ -887,6 +887,20 @@ def build_context(df_5m, df_15m, df_1h, p=None, calib_end=None):
     }
 
 
+_active_cache = {}
+_ACTIVE_CACHE_MAX = 20000
+
+
+def _setups_fingerprint(setups):
+    """Identity+state fingerprint so memoised results can never go stale
+    if a setup object is mutated between calls."""
+    return tuple(
+        (id(s), s.confirmed_ts, s.expires_ts, s.dead_ts, s.retest_ts,
+         s.state, s.side)
+        for s in setups
+    )
+
+
 def active_setups_at(setups, ts, side=None):
     """Setups already confirmed and not yet expired at this instant.
 
@@ -897,6 +911,16 @@ def active_setups_at(setups, ts, side=None):
     (excluded), matching live_signal's `now >= expires` check. A bar
     opening exactly at expiry or death is therefore not tradeable.
     """
+    # Memoised: backtest loops call this 3-4x per bar with the same
+    # (setups, ts, side); the fingerprint check makes the cache safe
+    # against mutation, and a copy is returned so callers cannot
+    # corrupt the cached list. Output is identical to the scan below.
+    cache_key = (id(setups), ts, side)
+    fingerprint = _setups_fingerprint(setups)
+    cached_entry = _active_cache.get(cache_key)
+    if cached_entry is not None and cached_entry[0] == fingerprint:
+        return list(cached_entry[1])
+
     out = []
     for s in setups:
         if s.confirmed_ts > ts or s.expires_ts <= ts:
@@ -921,6 +945,9 @@ def active_setups_at(setups, ts, side=None):
     # This changes selection only; it does not loosen any SMC gate.
     out.sort(key=lambda s: (s.confirmed_ts, s.retest_ts or s.confirmed_ts),
              reverse=True)
+    if len(_active_cache) >= _ACTIVE_CACHE_MAX:
+        _active_cache.clear()
+    _active_cache[cache_key] = (fingerprint, list(out))
     return out
 
 
