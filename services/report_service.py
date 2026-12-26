@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 
 import backtest as B
@@ -11,50 +12,86 @@ REPORT_BARS_5M = D.clamp_bars(
 )
 
 
+# Shared full_report cache: /api/report and the trade-log endpoint used
+# to each re-fetch candles and re-run the identical full_report for the
+# same (symbol, bars). Within REPORT_TTL they now share one computation
+# (the app layer already cached each endpoint separately for the same
+# TTL, so freshness semantics are unchanged). Single-flight per key.
+_REPORT_CACHE_TTL = int(os.environ.get("REPORT_TTL", 3600))
+_report_cache = {}
+_report_inflight = {}
+_report_lock = threading.Lock()
+
+
+def _shared_full_report(symbol, bars):
+    """Return (rep, meta) or (None, meta) when no data, sharing one
+    load_mtf + full_report computation per (symbol, bars) per TTL."""
+    key = (symbol, bars)
+    while True:
+        now = time.time()
+        with _report_lock:
+            hit = _report_cache.get(key)
+            if hit and now - hit[0] < _REPORT_CACHE_TTL:
+                return hit[1], hit[2]
+            event = _report_inflight.get(key)
+            if event is None:
+                event = threading.Event()
+                _report_inflight[key] = event
+                break
+        event.wait()
+    try:
+        frames, meta = D.load_mtf(symbol, bars)
+        if frames is None:
+            rep = None
+        else:
+            rep = B.full_report(symbol, frames["5m"], frames["15m"],
+                                frames["1h"])
+    except BaseException:
+        with _report_lock:
+            _report_inflight.pop(key, None)
+        event.set()
+        raise
+    with _report_lock:
+        # Only cache successful reports; a no-data result may recover
+        # on the next call and must not be pinned for the whole TTL.
+        if rep is not None:
+            _report_cache[key] = (time.time(), rep, meta)
+        _report_inflight.pop(key, None)
+    event.set()
+    return rep, meta
+
+
 def build_report(symbol, bars=None):
     bars = D.clamp_bars(
         bars if bars is not None else REPORT_BARS_5M
     )
 
-    frames, meta = D.load_mtf(symbol, bars)
+    rep, meta = _shared_full_report(symbol, bars)
 
-    if frames is None:
+    if rep is None:
         return {
             "symbol": symbol,
             "error": meta.get("error", "no data"),
             "data": meta,
         }
 
-    rep = B.full_report(
-        symbol,
-        frames["5m"],
-        frames["15m"],
-        frames["1h"],
-    )
-
+    # Copy before annotating: the cached report is shared with the
+    # trade-log endpoint and must not accumulate per-caller fields.
+    rep = dict(rep)
     rep["source"] = meta.get("source")
     rep["data_quality"] = meta
     return rep
 
 
 def build_trade_log(symbol, limit=150, bars=None):
-    frames, meta = D.load_mtf(
-        symbol,
-        D.clamp_bars(bars or REPORT_BARS_5M)
-    )
+    rep, meta = _shared_full_report(
+        symbol, D.clamp_bars(bars or REPORT_BARS_5M))
 
-    if frames is None:
+    if rep is None:
         return {
             "symbol": symbol,
             "error": meta.get("error", "no data"),
         }
-
-    rep = B.full_report(
-        symbol,
-        frames["5m"],
-        frames["15m"],
-        frames["1h"],
-    )
 
     return {
         "symbol": symbol,

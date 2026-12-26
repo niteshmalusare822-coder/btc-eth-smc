@@ -226,11 +226,30 @@ function renderTicket(s) {
   </div>`;
 }
 
+let livePricesLoading = false;
+let livePricesSeq = 0;
+let livePricesAppliedSeq = 0;
 async function loadLivePrices() {
+  /* Timeout + in-flight + sequence guards: overlapping 3s polls used
+   * to be able to complete out of order, letting an older price
+   * overwrite a newer one, and a hung fetch accumulated polls. */
+  if (livePricesLoading) return;
+  livePricesLoading = true;
+  const seq = ++livePricesSeq;
   try {
-    const r = await fetch(`${API}/api/live-prices`, { cache: "no-store" });
-    if (!r.ok) return;
-    const d = await r.json();
+    const ctrl = new AbortController();
+    const killer = setTimeout(() => ctrl.abort(), 8000);
+    let d;
+    try {
+      const r = await fetch(`${API}/api/live-prices`,
+        { cache: "no-store", signal: ctrl.signal });
+      if (!r.ok) return;
+      d = await r.json();
+    } finally {
+      clearTimeout(killer);
+    }
+    if (seq < livePricesAppliedSeq) return;  // stale response, ignore
+    livePricesAppliedSeq = seq;
     Object.entries(d.prices || {}).forEach(([sym, info]) => {
       const card = document.getElementById(sym.toLowerCase() + "-content");
       const el = card ? card.querySelector(".px") : null;
@@ -240,6 +259,8 @@ async function loadLivePrices() {
     });
   } catch (e) {
     // silent — 30s full poll recovers automatically
+  } finally {
+    livePricesLoading = false;
   }
 }
 
@@ -262,6 +283,12 @@ async function loadSignals() {
         if (attempt > 1) {
           setStatus(`🟡 Server waking — retrying signals (attempt ${attempt}/${SIGNALS_MAX_ATTEMPTS})…`,
             "#d29922");
+        } else {
+          /* Status must move during attempt 1 too: a slow scan used
+           * to leave the previous "Live" line frozen for 24-45s. */
+          setStatus(signalsLoadedOnce
+            ? "🟡 Refreshing signals…"
+            : "🟡 Loading signals — server may be waking…", "#d29922");
         }
         const ctrl = new AbortController();
         const killer = setTimeout(() => ctrl.abort(),
@@ -289,7 +316,9 @@ async function loadSignals() {
 
         const n = d.actionable ?? 0;
         const setupCount = (d.results || []).filter(s => s.setup_15m).length;
-        setStatus(`🟢 Live · ${n} actionable · ${setupCount} 15M setups · ${new Date().toLocaleTimeString("en-IN")}`,
+        const staleNote = d.stale_results
+          ? ` · ${d.stale_results} refreshing` : "";
+        setStatus(`🟢 Live · ${n} actionable · ${setupCount} 15M setups${staleNote} · ${new Date().toLocaleTimeString("en-IN")}`,
           n > 0 || setupCount > 0 ? "#2ea043" : "#8b949e");
         signalsLoadedOnce = true;
         /* Viability (/api/report/ETH) is a full 3-arm backtest. It used to
@@ -334,26 +363,57 @@ async function loadViability() {
   const el = document.getElementById("viability");
   if (!el || viabilityLoading) return;
   viabilityLoading = true;
-  el.innerHTML = `<div class="verdict wait"><b>MEASURING</b>
-    <p>Running three arms on ETH. The first run after a cold start takes a minute.</p></div>`;
+  const showMeasuring = (note) => {
+    el.innerHTML = `<div class="verdict wait"><b>MEASURING</b>
+      <p>${note}</p></div>`;
+  };
+  showMeasuring("Running three arms on ETH. The first run after a cold start takes a minute.");
+  /* The report endpoint is stale-while-revalidate: it answers 202
+   * {pending:true} while the first computation runs in the
+   * background, and serves the previous verdict (labelled stale)
+   * during refreshes. Poll with backoff instead of one 120s shot
+   * that left the panel UNMEASURED until manual reload. */
+  const MAX_POLLS = 24;            // ~6 minutes of polling, bounded
+  let delayMs = 5000;
   try {
-    const ctrl = new AbortController();
-    const killer = setTimeout(() => ctrl.abort(), 120000);
-    let r;
-    try {
-      r = await fetch(`${API}/api/report/ETH`, { signal: ctrl.signal, cache: "no-store" });
-    } finally {
-      clearTimeout(killer);
+    for (let poll = 1; poll <= MAX_POLLS; poll++) {
+      try {
+        const ctrl = new AbortController();
+        const killer = setTimeout(() => ctrl.abort(), 30000);
+        let r, d;
+        try {
+          r = await fetch(`${API}/api/report/ETH`,
+            { signal: ctrl.signal, cache: "no-store" });
+          d = await r.json().catch(() => ({}));
+        } finally {
+          clearTimeout(killer);
+        }
+        if (r.status === 202 || d.pending) {
+          showMeasuring(`Report is computing in the background (poll ${poll}/${MAX_POLLS}). Signals above stay live meanwhile.`);
+          delayMs = Math.max(delayMs, (d.retry_after_sec || 15) * 1000);
+        } else if (!r.ok) {
+          throw new Error("HTTP " + r.status);
+        } else {
+          const v = d.verdict || {};
+          const staleNote = d.stale
+            ? ` <span>(previous report, ${Math.round((d.cache_age_sec || 0) / 60)} min old — refreshing)</span>`
+            : "";
+          el.innerHTML = `<div class="verdict ${v.profitable ? "good" : "bad"}">
+            <b>${v.profitable ? "EDGE FOUND" : "NO EDGE"}</b>${staleNote}
+            <p>${v.statement || "no verdict returned"}</p></div>`;
+          return;
+        }
+      } catch (e) {
+        if (poll === MAX_POLLS) throw e;
+        showMeasuring(`Report endpoint unreachable (${e.name === "AbortError" ? "timed out" : e.message}) — retrying (poll ${poll}/${MAX_POLLS})…`);
+      }
+      await new Promise(res => setTimeout(res, delayMs));
+      delayMs = Math.min(delayMs * 1.5, 30000);
     }
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const d = await r.json();
-    const v = d.verdict || {};
-    el.innerHTML = `<div class="verdict ${v.profitable ? "good" : "bad"}">
-      <b>${v.profitable ? "EDGE FOUND" : "NO EDGE"}</b>
-      <p>${v.statement || "no verdict returned"}</p></div>`;
+    throw new Error("report still computing after polling");
   } catch (e) {
     el.innerHTML = `<div class="verdict wait"><b>UNMEASURED</b>
-      <p>Could not reach the report endpoint (${e.name === "AbortError" ? "timed out after 120s" : e.message}). The latest stored audit result remains the source of truth until the report endpoint is available.</p></div>`;
+      <p>Could not reach the report endpoint (${e.name === "AbortError" ? "timed out" : e.message}) after retries. The latest stored audit result remains the source of truth until the report endpoint is available.</p></div>`;
   } finally {
     viabilityLoading = false;
   }
