@@ -142,13 +142,22 @@ class PaperConfig:
     @classmethod
     def from_env(cls, env=None) -> "PaperConfig":
         env = os.environ if env is None else env
+        _profile = str(env.get("STRATEGY_PROFILE")
+                       or "paper_measurable").strip().lower()
+        _raw_enabled = env.get("PAPER_TRADING_ENABLED")
         cfg = cls(
-            enabled=_truthy(env.get("PAPER_TRADING_ENABLED")),
+            # Paper profile defaults paper manager ON (hypothetical only,
+            # no live orders); explicit PAPER_TRADING_ENABLED=false or
+            # STRATEGY_PROFILE=strict keeps the previous OFF default.
+            enabled=(_truthy(_raw_enabled) if _raw_enabled not in (None, "")
+                     else _profile == "paper_measurable"),
             kill_switch=_truthy(env.get("PAPER_KILL_SWITCH")),
             day_timezone=str(env.get("PAPER_DAY_TIMEZONE")
                              or "Asia/Kolkata").strip(),
         )
         errors = []
+        if _profile == "paper_measurable":
+            cfg.daily_loss_limit_inr = 200.0  # 4 x 0.5% paper risk (10k)
         raw_limit = env.get("PAPER_DAILY_LOSS_LIMIT_INR")
         if raw_limit not in (None, ""):
             v = _finite_positive(raw_limit)
@@ -352,7 +361,7 @@ class PaperRiskManager:
     def _parse_signal(self, signal, now):
         if not isinstance(signal, dict):
             return None, "INVALID_SIGNAL"
-        if signal.get("action") != "WATCHING":
+        if signal.get("action") not in ("WATCHING", "PAPER_BUY", "PAPER_SELL"):
             return None, "NOT_WATCHING"
         if signal.get("tradeable") is not False:
             # Paper arming must never ride on an actionable ticket.

@@ -23,10 +23,10 @@ _report_inflight = {}
 _report_lock = threading.Lock()
 
 
-def _shared_full_report(symbol, bars):
+def _shared_full_report(symbol, bars, profile=None):
     """Return (rep, meta) or (None, meta) when no data, sharing one
     load_mtf + full_report computation per (symbol, bars) per TTL."""
-    key = (symbol, bars)
+    key = (symbol, bars, profile)
     while True:
         now = time.time()
         with _report_lock:
@@ -45,7 +45,7 @@ def _shared_full_report(symbol, bars):
             rep = None
         else:
             rep = B.full_report(symbol, frames["5m"], frames["15m"],
-                                frames["1h"])
+                                frames["1h"], profile=profile)
     except BaseException:
         with _report_lock:
             _report_inflight.pop(key, None)
@@ -61,12 +61,12 @@ def _shared_full_report(symbol, bars):
     return rep, meta
 
 
-def build_report(symbol, bars=None):
+def build_report(symbol, bars=None, profile=None):
     bars = D.clamp_bars(
         bars if bars is not None else REPORT_BARS_5M
     )
 
-    rep, meta = _shared_full_report(symbol, bars)
+    rep, meta = _shared_full_report(symbol, bars, profile)
 
     if rep is None:
         return {
@@ -83,9 +83,9 @@ def build_report(symbol, bars=None):
     return rep
 
 
-def build_trade_log(symbol, limit=150, bars=None):
+def build_trade_log(symbol, limit=150, bars=None, profile=None):
     rep, meta = _shared_full_report(
-        symbol, D.clamp_bars(bars or REPORT_BARS_5M))
+        symbol, D.clamp_bars(bars or REPORT_BARS_5M), profile)
 
     if rep is None:
         return {
@@ -173,7 +173,7 @@ def probe_data(symbol, bars):
     }
 
 
-def build_diagnostic(symbol, bars):
+def build_diagnostic(symbol, bars, profile=None):
     frames, meta = D.load_mtf(
         symbol,
         D.clamp_bars(bars)
@@ -186,11 +186,8 @@ def build_diagnostic(symbol, bars):
         }
 
     rep = B.full_report(
-        symbol,
-        frames["5m"],
-        frames["15m"],
-        frames["1h"],
-    )
+        symbol, frames["5m"], frames["15m"], frames["1h"],
+        profile=profile)
 
     taken = [
         t for t in (rep.get("trade_log") or [])

@@ -124,6 +124,40 @@ PARAMS = {
     "regime_compression_ratio": 2.5,    # box > ratio × ATR => TRENDING
 }
 
+# ── STRATEGY PROFILES (owner-approved 26 Dec 2026) ─────────────────────
+# strict: the previous identity, preserved selectable. paper_measurable:
+# retest/sweep/structure are scored context (1H bias still mandatory),
+# parallel POI (OB+FVG tier 1, OB-only tier 2, FVG-only tier 3 visible
+# but never actionable), TP ladder 1.0/1.5/2.0R, 5M quality 3-bar causal
+# lookback, 0.5% paper risk. Dashboard defaults to paper_measurable;
+# STRATEGY_PROFILE=strict restores the strict identity everywhere.
+# Edge is UNPROVEN for both; paper profile exists to create a measurable
+# paper population, not to claim profitability.
+STRICT_PARAMS = {**PARAMS,
+    "strategy_profile": "strict", "poi_mode": "strict_overlap",
+    "quality_lookback": 1, "tp_r_ladder": [1.5, 2.0, 3.0],
+    "risk_pct": None, "paper_only": False, "min_context_score": 0.0,
+    "trigger_or_quality": False, "bias_mandatory": True}
+PAPER_PARAMS = {**PARAMS,
+    "strategy_profile": "paper_measurable", "poi_mode": "parallel",
+    "require_liquidity_sweep": False,
+    "require_structure_confirmation": False,
+    "require_retest": False,
+    "quality_lookback": 3, "tp_r_ladder": [1.0, 1.5, 2.0],
+    "risk_pct": 0.005, "paper_only": True, "min_context_score": 2.0,
+    "trigger_or_quality": True, "bias_mandatory": False,
+    "require_trending_regime": False, "max_age": 12}
+PROFILES = {"strict": STRICT_PARAMS, "paper_measurable": PAPER_PARAMS}
+PROFILE_LABEL = "PAPER PROFILE — not live, edge unproven"
+
+def profile_name(value=None):
+    name = str(value or os.environ.get("STRATEGY_PROFILE")
+               or "paper_measurable").strip().lower()
+    return name if name in PROFILES else "paper_measurable"
+
+def profile_params(name=None):
+    return dict(PROFILES[profile_name(name)])
+
 
 def _calibrate(df, p, calib_end=None):
     """Per-bar displacement threshold from a trailing window.
@@ -240,7 +274,13 @@ class Setup:
     ob_swept_previous: bool = False  # OB candle took prior candle's extreme
     retest_ts: object = None  # when price first returned into the POI
     state: str = "READY"      # READY | WAITING_FOR_RETEST | RETESTED | DEAD
-    poi_quality: str = "OB"   # OB | OB+FVG
+    poi_quality: str = "OB"   # OB | OB+FVG | FVG
+    poi_tier: int = 1         # 1 OB+FVG, 2 OB-only, 3 FVG-only
+    actionable_poi: bool = True  # FVG-only (tier 3) is display-only
+    structure_confirmed: bool = False
+    context_score: float = 0.0  # sweep+structure+retest+tier, context only
+    retest_required: bool = True
+    vwap_aligned: bool = False
 
 
 def _zone_identity(z):
@@ -367,7 +407,7 @@ def find_setups(df_15m, p=None, calib_end=None):
 
     If require_liquidity_sweep=True, the sweep->BOS path is restored.
     """
-    p = p or PARAMS
+    p = p or profile_params()
     df = poi.add_candle_metrics(df_15m)
     thr = _calibrate(df, p, calib_end)
     swings = poi.find_swings(df, p["swing_left"], p["swing_right"])
@@ -392,9 +432,12 @@ def find_setups(df_15m, p=None, calib_end=None):
         if (not require_sweep) or swept:
             kept.append(b)
 
+    # Structure confirmation is always measured (scored context in the
+    # paper profile); it only filters/delays when the profile requires it.
+    _structure_kept, structure_at = _confirm_structure(df, kept, swings, p)
     confirm_at = {}
     if p.get("require_structure_confirmation"):
-        kept, confirm_at = _confirm_structure(df, kept, swings, p)
+        kept, confirm_at = _structure_kept, structure_at
 
     use_ob = "ob" in p.get("poi_sources", ["ob", "fvg"])
     use_fvg = "fvg" in p.get("poi_sources", ["ob", "fvg"])
@@ -497,58 +540,87 @@ def find_setups(df_15m, p=None, calib_end=None):
                 paired_fvg_ids.add(id(fvg))
                 break
 
-    # ── RETEST DETECTION ────────────────────────────────────────────────
-    # For each zone, the first bar AT OR AFTER its confirmation where price
-    # trades back into the zone. Scanned forward bar by bar from the
-    # confirmation bar, so it can never see a return that has not happened.
-    retest_idx = {}
-    if p.get("require_retest"):
-        hi_a = df["high"].to_numpy()
-        lo_a = df["low"].to_numpy()
-        wait = int(p.get("retest_max_wait", 9))
-        depth = float(p.get("retest_depth", 0.25))
-        for z in obs:
-            if z.kind != "ob" or id(z) not in ob_fvg_pairs:
-                continue
-            _, zone_top, zone_bottom = ob_fvg_pairs[id(z)]
-            span = zone_top - zone_bottom
-            edge = (zone_top - span * depth) if z.side == "bull" else (zone_bottom + span * depth)
-            last = min(z.confirmed_idx + wait, len(df) - 1)
-            if z.dead_idx is not None:
-                last = min(last, z.dead_idx - 1)
-            for j in range(z.confirmed_idx + 1, last + 1):
-                overlaps_zone = (hi_a[j] >= zone_bottom and lo_a[j] <= zone_top)
-                reaches_depth = (lo_a[j] <= edge) if z.side == "bull" else (hi_a[j] >= edge)
-                if overlaps_zone and reaches_depth:
-                    retest_idx[id(z)] = j
-                    break
+    # Session VWAP (UTC day, causal, 15M): scored context only.
+    _tp = (df["high"] + df["low"] + df["close"]) / 3.0
+    _vol = pd.to_numeric(df.get("volume", 0), errors="coerce").fillna(0.0)
+    _day = _ts(df["ts"]).dt.floor("D")
+    _pv = (_tp * _vol).groupby(_day).cumsum()
+    _vv = _vol.groupby(_day).cumsum().replace(0, float("nan"))
+    _vwap = (_pv / _vv).to_numpy()
+    _close15 = df["close"].to_numpy()
 
-    setups = []
+    # ── POI CANDIDATES ────────────────────────────────────────────────
+    # strict_overlap: only OB+FVG pairs (previous identity).
+    # parallel (paper profile): OB+FVG tier 1, OB-only tier 2, adopted
+    # FVG-only tier 3 (visible, never actionable). Dedupe by zone event
+    # already happened above; setup dedupe below keeps earliest.
+    parallel = p.get("poi_mode") == "parallel"
+    candidates = []  # (zone, zone_top, zone_bottom, tier, quality, has_fvg)
     for z in obs:
         pair = ob_fvg_pairs.get(id(z))
-        if z.kind != "ob" or pair is None:
-            continue
-        fvg, zone_top, zone_bottom = pair
+        if z.kind == "ob" and pair is not None:
+            _fvg, zt, zb = pair
+            candidates.append((z, zt, zb, 1, "OB+FVG", True))
+        elif parallel and z.kind == "ob":
+            candidates.append((z, float(z.top), float(z.bottom), 2, "OB", False))
+        elif parallel and z.kind == "fvg" and id(z) not in paired_fvg_ids:
+            candidates.append((z, float(z.top), float(z.bottom), 3, "FVG", True))
+
+    # ── RETEST DETECTION (always measured; gating only if required) ──
+    # First bar after confirmation where price returns into the zone.
+    # Scanned forward from confirmation, so it can never see a return
+    # that has not happened. In the paper profile retest is scored
+    # context, not a mandatory gate.
+    retest_idx = {}
+    hi_a = df["high"].to_numpy(); lo_a = df["low"].to_numpy()
+    wait = int(p.get("retest_max_wait", 9)); depth = float(p.get("retest_depth", 0.25))
+    for z, zone_top, zone_bottom, _t, _q, _h in candidates:
+        span = zone_top - zone_bottom
+        edge = (zone_top - span * depth) if z.side == "bull" else (zone_bottom + span * depth)
+        last = min(z.confirmed_idx + wait, len(df) - 1)
+        if z.dead_idx is not None:
+            last = min(last, z.dead_idx - 1)
+        for j in range(z.confirmed_idx + 1, last + 1):
+            if hi_a[j] >= zone_bottom and lo_a[j] <= zone_top and \
+                    ((lo_a[j] <= edge) if z.side == "bull" else (hi_a[j] >= edge)):
+                retest_idx[id(z)] = j
+                break
+
+    setups = []
+    for z, zone_top, zone_bottom, tier, quality, has_fvg in candidates:
         mode = p.get("ob_entry_mode", "10")
-        if mode in ("zone_edge", "edge", "bottom_top"):
-            entry = zone_bottom if z.side == "bull" else zone_top
-        else:
-            entry = (zone_top + zone_bottom) / 2.0
+        entry = (zone_bottom if z.side == "bull" else zone_top) \
+            if mode in ("zone_edge", "edge", "bottom_top") \
+            else (zone_top + zone_bottom) / 2.0
         stop = z.stop_at(p.get("stop_buffer_frac", 0.30))
+        bos_idx = z.meta.get("bos_idx", z.meta.get("from_break_idx"))
+        swept = bool(sweep_by_break.get((bos_idx, z.side), False))
+        structure_ok = bos_idx in structure_at
+        retested = id(z) in retest_idx
+        _vw = _vwap[z.confirmed_idx] if z.confirmed_idx < len(_vwap) else float("nan")
+        vwap_ok = bool(_vw == _vw and ((z.side == "bull" and _close15[z.confirmed_idx] >= _vw)
+                       or (z.side == "bear" and _close15[z.confirmed_idx] <= _vw)))
+        score = ((3 - tier) + (1.0 if swept else 0.0)
+                 + (1.0 if structure_ok else 0.0)
+                 + (1.0 if retested else 0.0)
+                 + (1.0 if vwap_ok else 0.0))
         setups.append(Setup(
             ts=pd.Timestamp(ts[z.formed_idx]), side=z.side,
             zone_top=zone_top, zone_bottom=zone_bottom,
             ote_low=entry, ote_high=entry, entry_level=entry, entry_mode=mode,
-            stop_level=stop,
-            swept=bool(sweep_by_break.get((z.meta.get("bos_idx"), z.side), False)),
+            stop_level=stop, swept=swept,
             ob_swept_previous=bool(z.meta.get("swept_previous")),
             imbalance=bool(z.meta.get("imbalance")),
             confirmed_ts=pd.Timestamp(ts[z.confirmed_idx]) + bar,
             armed_ts=pd.Timestamp(ts[z.confirmed_idx]) + bar,
             expires_ts=pd.Timestamp(ts[z.confirmed_idx]) + bar * (1 + int(p["max_age"])),
-            has_fvg=True, poi_quality="OB+FVG",
-            retest_ts=(pd.Timestamp(ts[retest_idx[id(z)]]) + bar if id(z) in retest_idx else None),
-            state=("RETESTED" if id(z) in retest_idx else "WAITING_FOR_RETEST" if p.get("require_retest") else "READY"),
+            has_fvg=has_fvg, poi_quality=quality, poi_tier=tier,
+            actionable_poi=(tier < 3), structure_confirmed=bool(structure_ok),
+            context_score=float(score),
+            retest_required=bool(p.get("require_retest")), vwap_aligned=vwap_ok,
+            retest_ts=(pd.Timestamp(ts[retest_idx[id(z)]]) + bar if retested else None),
+            state=("RETESTED" if retested else
+                   "WAITING_FOR_RETEST" if p.get("require_retest") else "READY"),
             dead_ts=(pd.Timestamp(ts[z.dead_idx]) + bar if z.dead_idx is not None else None),
         ))
     # A14: same underlying setup via two BOS events / repeated scans
@@ -686,7 +758,7 @@ def trigger_series(df_5m, p=None, calib_end=None):
 # ---------------------------------------------------------------------------
 def entry_quality_series(df_5m, p=None, bias=None):
     """Directional 5M gate: RSI14, expanded volume and candle body direction."""
-    p = p or PARAMS
+    p = p or profile_params()
     close = pd.to_numeric(df_5m["close"], errors="coerce")
     open_ = pd.to_numeric(df_5m["open"], errors="coerce")
     volume = pd.to_numeric(df_5m["volume"], errors="coerce")
@@ -707,7 +779,16 @@ def entry_quality_series(df_5m, p=None, bias=None):
     if len(bias) != len(df_5m):
         raise ValueError("bias must align one-to-one with df_5m")
     valid = rsi.notna().to_numpy() & vol_ma.notna().to_numpy()
-    return valid & (((bias == "BULLISH") & bull.to_numpy()) | ((bias == "BEARISH") & bear.to_numpy()))
+    raw = valid & (((bias == "BULLISH") & bull.to_numpy()) | ((bias == "BEARISH") & bear.to_numpy()))
+    lookback = max(1, int(p.get("quality_lookback", 1)))
+    if lookback == 1:
+        return raw
+    # Causal lookback: quality on any of the last `lookback` closed bars
+    # (current included). Never reads a future bar.
+    out = raw.copy()
+    for k in range(1, lookback):
+        out[k:] |= raw[:-k]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -783,7 +864,12 @@ def structure_targets_at(df_15m, swings, ts, side, entry, max_targets=3):
     if df_15m is None or df_15m.empty:
         return []
 
-    ts_series = pd.to_datetime(df_15m["ts"]).reset_index(drop=True)
+    _key = (id(df_15m), len(df_15m))
+    ts_arr = _ts_array_cache.get(_key)
+    if ts_arr is None:
+        if len(_ts_array_cache) > 8: _ts_array_cache.clear()
+        ts_arr = pd.to_datetime(df_15m["ts"]).to_numpy()
+        _ts_array_cache[_key] = ts_arr
 
     for sw in swings:
         if sw.confirmed_idx is None:
@@ -791,13 +877,13 @@ def structure_targets_at(df_15m, swings, ts, side, entry, max_targets=3):
 
         idx = int(sw.confirmed_idx)
 
-        if idx < 0 or idx >= len(ts_series):
+        if idx < 0 or idx >= len(ts_arr):
             continue
 
         # Close-time availability, like align_htf: the confirmation
         # bar's open timestamp would make the target usable up to
         # 15 minutes before the swing could be known.
-        available_ts = ts_series.iloc[idx] + pd.Timedelta(
+        available_ts = pd.Timestamp(ts_arr[idx]) + pd.Timedelta(
             minutes=TF_MINUTES["15m"])
 
         if available_ts > ts:
@@ -863,7 +949,7 @@ def build_context(df_5m, df_15m, df_1h, p=None, calib_end=None):
     It is a plain boolean numpy array aligned 1:1 with df_5m, so callers can
     index it the same way as "trigger": ctx["quality"][i].
     """
-    p = p or PARAMS
+    p = p or profile_params()
 
     bias_df = htf_bias_series(df_1h, p, calib_end)
     regime_df = htf_regime_series(df_1h, p, calib_end)   # 🔥 नवीन
@@ -884,10 +970,13 @@ def build_context(df_5m, df_15m, df_1h, p=None, calib_end=None):
         "threshold_15m": thr15,
         "swings_15m": swings_15m,
         "df15": df_15m,
+        "params": p,
     }
 
 
 _active_cache = {}
+_active_index = {}
+_ts_array_cache = {}
 _ACTIVE_CACHE_MAX = 20000
 
 
@@ -916,13 +1005,33 @@ def active_setups_at(setups, ts, side=None):
     # against mutation, and a copy is returned so callers cannot
     # corrupt the cached list. Output is identical to the scan below.
     cache_key = (id(setups), ts, side)
-    fingerprint = _setups_fingerprint(setups)
+    fingerprint = _setups_fingerprint(setups) if len(setups) <= 64 else (
+        len(setups), id(setups[0]) if setups else None,
+        id(setups[-1]) if setups else None)
     cached_entry = _active_cache.get(cache_key)
     if cached_entry is not None and cached_entry[0] == fingerprint:
         return list(cached_entry[1])
-
+    # Window scan: only setups confirmed within their max lifespan of ts
+    # can be live; avoids O(all setups) per 5M bar in long backtests.
+    pool = setups
+    if len(setups) > 64:
+        import bisect as _bisect
+        idx = _active_index.get(id(setups))
+        if idx is None or idx[0] != fingerprint:
+            ordered = sorted(setups, key=lambda x: x.confirmed_ts)
+            life = max(((x.expires_ts - x.confirmed_ts) for x in ordered),
+                       default=pd.Timedelta(0))
+            idx = (fingerprint, ordered,
+                   [x.confirmed_ts for x in ordered], life)
+            if len(_active_index) > 8:
+                _active_index.clear()
+            _active_index[id(setups)] = idx
+        _fp, ordered, stamps, life = idx
+        lo = _bisect.bisect_left(stamps, ts - life)
+        hi = _bisect.bisect_right(stamps, ts)
+        pool = ordered[lo:hi]
     out = []
-    for s in setups:
+    for s in pool:
         if s.confirmed_ts > ts or s.expires_ts <= ts:
             continue
         if s.dead_ts is not None and s.dead_ts <= ts:
@@ -932,7 +1041,9 @@ def active_setups_at(setups, ts, side=None):
         # followed until price returns, expires or is invalidated.
         if s.state == "WAITING_FOR_RETEST":
             continue
-        if s.retest_ts is not None and s.retest_ts > ts:
+        if not getattr(s, "actionable_poi", True):
+            continue  # FVG-only tier 3: visible, never actionable
+        if getattr(s, "retest_required", True) and s.retest_ts is not None and s.retest_ts > ts:
             continue
         if side and s.side != side:
             continue
@@ -943,8 +1054,10 @@ def active_setups_at(setups, ts, side=None):
     # an older live zone while a newer valid 15M setup was already available.
     # That makes the planned entry stale even though a newer setup exists.
     # This changes selection only; it does not loosen any SMC gate.
-    out.sort(key=lambda s: (s.confirmed_ts, s.retest_ts or s.confirmed_ts),
-             reverse=True)
+    # OB priority: tier first, then context score, then freshness.
+    out.sort(key=lambda s: (-getattr(s, "poi_tier", 1),
+                            getattr(s, "context_score", 0.0),
+                            s.confirmed_ts), reverse=True)
     if len(_active_cache) >= _ACTIVE_CACHE_MAX:
         _active_cache.clear()
     _active_cache[cache_key] = (fingerprint, list(out))
@@ -970,7 +1083,8 @@ def setup_state_at(setup, ts):
     if setup.expires_ts <= ts:
         return "SETUP_EXPIRED"
     if setup.state == "WAITING_FOR_RETEST" or (
-            setup.retest_ts is not None and setup.retest_ts > ts):
+            getattr(setup, "retest_required", True)
+            and setup.retest_ts is not None and setup.retest_ts > ts):
         return "WAITING_FOR_RETEST"
     return "READY"
 
@@ -1002,6 +1116,31 @@ def classify_setup_blocker(setups, ts, side):
     return None, None
 
 
+def nearest_poi(setups, ts, side, price):
+    """Nearest POI to price (any tier/state) + what is missing. Display
+    only: never makes a setup actionable. Scalping dashboard visibility."""
+    cands = [s for s in (setups or []) if not side or s.side == side]
+    cands = [s for s in cands if s.confirmed_ts <= ts]
+    if not cands or not price:
+        return None
+    s = min(cands, key=lambda x: abs(float(x.entry_level) - float(price)))
+    missing = []
+    if getattr(s, "poi_tier", 1) >= 3: missing.append("FVG-only POI (not actionable)")
+    if not s.swept: missing.append("liquidity sweep")
+    if not getattr(s, "structure_confirmed", False): missing.append("structure confirmation")
+    if not (s.retest_ts is not None and s.retest_ts <= ts): missing.append("retest")
+    if not getattr(s, "vwap_aligned", False): missing.append("session VWAP alignment")
+    state = setup_state_at(s, ts)
+    if state in ("SETUP_EXPIRED", "SETUP_MITIGATED"): missing.append(state.lower().replace("_", " "))
+    return {"poi_quality": s.poi_quality, "poi_tier": getattr(s, "poi_tier", None),
+            "side": s.side, "zone_top": float(s.zone_top),
+            "zone_bottom": float(s.zone_bottom),
+            "entry": float(s.entry_level), "sl": float(s.stop_level),
+            "distance_pct": round(abs(float(s.entry_level) - float(price)) / float(price) * 100, 3),
+            "context_score": getattr(s, "context_score", None),
+            "state": state, "missing": missing,
+            "actionable_poi": bool(getattr(s, "actionable_poi", True))}
+
 BLOCKERS = {
     "OK": "aligned, trade allowed",
     "HTF_NEUTRAL": "1H bias neutral",
@@ -1014,6 +1153,7 @@ BLOCKERS = {
     "AWAITING_RETEST": "POI formed but price has not returned to it",
     "WEAK_5M_CONFIRMATION":
         "15M setup is live but the 5M entry bar lacks volume/close conviction",
+    "LOW_CONTEXT_SCORE": "POI context score below profile minimum",
 
     # FORWARD_ENTRY stale protection
     # Used by app.py when an unfilled limit entry has moved >= 3R away.
@@ -1043,7 +1183,7 @@ def decide(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     Returns:
         (action, setup, side, level, reason)
     """
-    p = p or PARAMS
+    p = p or profile_params()
     action, s, side, level, code = _evaluate(
         bias,
         trigger,
@@ -1058,7 +1198,7 @@ def decide(bias, trigger, setups, ts, quality=True, p=None, regime=None):
 
 
 def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
-    p = p or PARAMS
+    p = p or profile_params()
     
     # ------------------------------------------------------------
     # 0. REGIME GATE — runs before everything else
@@ -1079,20 +1219,18 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     # 🔥 FIX: 1H BIAS PARAT AANLA - SMC cha pahila niyam
     # 1H BEARISH asel tar fakt SELL, BULLISH asel tar fakt BUY
     # ------------------------------------------------------------
-    if bias not in ("BULLISH", "BEARISH"):
-        return (
-            "NO_TRADE",
-            None,
-            None,
-            None,
-            "HTF_NEUTRAL",
-        )
-    side = "bull" if bias == "BULLISH" else "bear"
-
-    # ------------------------------------------------------------
-    # 3. 15M SETUP = Fakt 1H dishecha ghe
-    # ------------------------------------------------------------
-    live = active_setups_at(setups, ts, side=side)
+    bias_side = ("bull" if bias == "BULLISH"
+                 else "bear" if bias == "BEARISH" else None)
+    if bias_side is None and p.get("bias_mandatory", True):
+        return ("NO_TRADE", None, None, None, "HTF_NEUTRAL")
+    # Scalping/paper: 5M+15M primary, 1H bias is scored context only.
+    # Side comes from the best live POI; bias alignment adjusts score.
+    if p.get("bias_mandatory", True):
+        side = bias_side
+        live = active_setups_at(setups, ts, side=side)
+    else:
+        live = active_setups_at(setups, ts, side=None)
+        side = live[0].side if live else bias_side
 
     if not live:
         # A8: name the actual same-side state instead of collapsing every
@@ -1126,8 +1264,16 @@ def _evaluate(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     # ------------------------------------------------------------
     s = live[0]
 
-    # 5M quality gate (blocking)
-    if p.get("require_5m_quality_gate", True) and not bool(quality):
+    # Scalping score decision (paper profile): context score must clear
+    # the profile minimum instead of every gate being mandatory.
+    _bias_pts = (1.0 if bias_side == side else 0.0 if bias_side is None
+                 else -1.0) if not p.get("bias_mandatory", True) else 0.0
+    if getattr(s, "context_score", 0.0) + _bias_pts < float(p.get("min_context_score", 0.0)):
+        return ("NO_TRADE", None, None, None, "LOW_CONTEXT_SCORE")
+    # 5M trigger: displacement/CHoCH trigger OR quality lookback (paper);
+    # strict profile keeps quality-only blocking.
+    trigger_ok = bool(p.get("trigger_or_quality")) and trigger == side
+    if p.get("require_5m_quality_gate", True) and not bool(quality) and not trigger_ok:
         return (
             "NO_TRADE",
             None,
@@ -1158,7 +1304,7 @@ def gate_state(bias, trigger, setups, ts, quality=True, p=None, regime=None):
     5M trigger is informational only and never blocks a trade.
     The 5M quality gate (volume + close conviction on the entry bar) does.
     """
-    p = p or PARAMS
+    p = p or profile_params()
 
     live_any = active_setups_at(
         setups,
@@ -1266,6 +1412,10 @@ def gate_state(bias, trigger, setups, ts, quality=True, p=None, regime=None):
         ),
 
         "action": action,
+        "strategy_profile": p.get("strategy_profile"),
+        "poi_tier": getattr(s, "poi_tier", None) if s else None,
+        "context_score": getattr(s, "context_score", None) if s else None,
+        "structure_confirmed": bool(getattr(s, "structure_confirmed", False)) if s else False,
 
         "blocker": code,
 
