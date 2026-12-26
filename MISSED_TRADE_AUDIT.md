@@ -6,41 +6,36 @@
 
 ```text
 A) Unique setups by final outcome (what actually happened to each setup)
+      37  NO_REACHABLE_TARGETS
+      23  ALERT
+       1  COST_GATE
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
-    2490  SETUP_MITIGATED
-    1926  SETUP_EXPIRED
-     432  HTF_NEUTRAL
-      39  AWAITING_RETEST
-       9  WEAK_5M_CONFIRMATION
+    2400  SETUP_EXPIRED
+    1627  WEAK_5M_CONFIRMATION
+     303  NO_REACHABLE_TARGETS
+     222  SETUP_MITIGATED
+     191  ALERT
+     144  LOW_CONTEXT_SCORE
+       6  COST_GATE
+       3  EXPIRED
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   SETUP_MITIGATED  (2490)
-      file : mtf_engine.py / poi_factors.py
-      where: PARAMS['kill_on'] and update_zones()
-      find : grep -n "kill_on\|def update_zones" mtf_engine.py poi_factors.py
-      try  : Only inspect. A zone price already invalidated should not be traded.
-      note : Do not relax this; it protects against entering a dead zone.
+   NO_REACHABLE_TARGETS  (37)
+      file : risk.py
+      where: _rupee_targets() (about line 331), TP_R_LADDER (about line 56); structure_limit is passed from live_signal.py (~143) and backtest.py (~311)
+      find : grep -n "TP_R_LADDER\|structure_limit\|def _rupee_targets" risk.py services/live_signal.py backtest.py
+      try  : A/B: lower the minimum R of TP1 in TP_R_LADDER (1.5 -> 1.0), behind a flag, default unchanged
+      try  : A/B: structure_limit = farthest swing instead of the nearest, behind a flag
+      try  : Check stop width first: a very wide OB-wick stop makes 1.5R unreachable by construction
+      note : Live does not pass atr to size_position(); backtest does. Align that before comparing.
 
-   SETUP_EXPIRED  (1926)
-      file : mtf_engine.py
-      where: PARAMS['max_age'] (about line 52, env MAX_AGE_BARS) and expires_ts (about line 407)
-      find : grep -n "max_age\|MAX_AGE_BARS\|expires_ts" mtf_engine.py
-      try  : A/B: max_age 24 -> 36 or 48 on in-sample bars, then check OOS
-      note : A longer life lets older zones trade; check that win rate does not fall.
-
-   HTF_NEUTRAL  (432)
-      file : mtf_engine.py
-      where: htf_bias_series()
-      find : grep -n "def htf_bias_series" mtf_engine.py
-      try  : Quality filter. Do not relax.
-
-   AWAITING_RETEST  (39)
-      file : mtf_engine.py
-      where: PARAMS['require_retest'], retest_max_wait
-      find : grep -n "require_retest\|retest_max_wait" mtf_engine.py
-      try  : Retest is off by default; this code appears only if it was turned on
+   COST_GATE  (1)
+      file : backtest.py / services/live_signal.py
+      where: MAX_COST_IN_R env (default 0.75)
+      find : grep -n "MAX_COST_IN_R" backtest.py services/live_signal.py
+      try  : Cost gate exists because fees eat the trade when the stop is tight. Leave it.
 
 C) Last bar of the window, per symbol
 
@@ -51,8 +46,8 @@ BTC
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-25 18:25:00, 5 setups seen)
 
 ETH
   1H Bias            ✅
@@ -62,7 +57,7 @@ ETH
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-25 18:25:00, 3 setups seen)
 
 SOL
   1H Bias            ✅
@@ -71,8 +66,8 @@ SOL
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-25 18:25:00, 3 setups seen)
 
 XRP
   1H Bias            ✅
@@ -82,7 +77,7 @@ XRP
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-25 18:25:00, 5 setups seen)
 
 AVAX
   1H Bias            ✅
@@ -92,7 +87,7 @@ AVAX
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-25 18:25:00, 4 setups seen)
 
 LINK
   1H Bias            ✅
@@ -101,8 +96,8 @@ LINK
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  Root cause: SETUP_MITIGATED
+  (last bar of window 2026-12-25 18:25:00, 4 setups seen)
 
 DOGE
   1H Bias            ✅
@@ -112,7 +107,7 @@ DOGE
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-25 18:25:00, 2 setups seen)
 
 ADA
   1H Bias            ✅
@@ -121,28 +116,29 @@ ADA
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-25 18:25:00, 1 setups seen)
 
 DEXE
-  1H Bias            ❌
-  15M Setup          -
-  Setup Alive        -
-  Target Reachable   -
-  Entry Valid        -
-  Cost Gate          -
-  Root cause: HTF_NEUTRAL
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
-
-BANK
   1H Bias            ✅
   15M Setup          ✅
   Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-25 18:25:00, 4 setups seen)
+
+BANK
+  1H Bias            ✅
+  15M Setup          ✅
+  Setup Alive        ✅
+  5M Quality         ❌
+  Target Reachable   -
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: WEAK_5M_CONFIRMATION
+  (last bar of window 2026-12-25 18:25:00, 2 setups seen)
 
 BNB
   1H Bias            ✅
@@ -152,7 +148,7 @@ BNB
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-25 18:25:00, 5 setups seen)
 
 SUI
   1H Bias            ✅
@@ -161,8 +157,8 @@ SUI
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-25 18:25:00, 3 setups seen)
 
 HBAR
   1H Bias            ✅
@@ -172,37 +168,37 @@ HBAR
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-25 18:25:00, 2 setups seen)
 
 LTC
   1H Bias            ✅
   15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
+  Setup Alive        ✅
+  Target Reachable   ❌
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-12-25 18:25:00, 8 setups seen)
 
 BCH
+  1H Bias            ✅
+  15M Setup          ✅
+  Setup Alive        ✅
+  Target Reachable   ❌
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-12-25 18:25:00, 4 setups seen)
+
+DOT
   1H Bias            ✅
   15M Setup          ✅
   Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
-
-DOT
-  1H Bias            ❌
-  15M Setup          -
-  Setup Alive        -
-  Target Reachable   -
-  Entry Valid        -
-  Cost Gate          -
-  Root cause: HTF_NEUTRAL
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-25 18:25:00, 3 setups seen)
 
 1000PEPE
   1H Bias            ✅
@@ -212,7 +208,7 @@ DOT
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-25 18:25:00, 0 setups seen)
+  (last bar of window 2026-12-25 18:25:00, 3 setups seen)
 ```
 
 > This shows WHICH gate blocked a trade, not whether the gate was wrong. A gate is only relaxed after out-of-sample evidence.
