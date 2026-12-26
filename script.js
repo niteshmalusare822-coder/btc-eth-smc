@@ -103,10 +103,10 @@ function signalTime(s) {
 
 /* A NO_TRADE renders its reason and all available gate state. */
 function nearestPoiLine(s) {
-  const n = s.nearest_poi;
-  if (!n) return "";
+  const n = s.nearest_poi || s.watchlist;
+  if (!n) return `<div class="why">Watchlist: no POI within validity</div>`;
   const miss = (n.missing || []).join(", ") || "nothing — awaiting 5M trigger";
-  return `<div class="why">Watchlist nearest POI: ${n.poi_quality} ${n.zone_bottom}–${n.zone_top} · entry ${n.entry} · ${n.distance_pct}% away · score ${n.context_score} · missing: ${miss}</div>`;
+  return `<div class="why">Watchlist nearest POI: ${n.poi_quality} ${n.zone_bottom}–${n.zone_top} · entry ${n.entry} · ${n.distance_pct}% away · score ${n.context_score ?? "—"} · tier ${n.poi_tier ?? "—"} · missing: ${miss}</div>`;
 }
 function renderFlat(s) {
   const bias = s.htf_bias_1h || "—";
@@ -138,6 +138,7 @@ function renderFlat(s) {
     </div>
     <div class="why">${s.reason || s.error || "no alignment"}</div>
     ${nearestPoiLine(s)}
+    <div class="why">Score ${s.context_score ?? s.nearest_poi?.context_score ?? "—"} · tier ${s.poi_tier ?? s.nearest_poi?.poi_tier ?? "—"}${(s.missing||[]).length ? " · missing: " + s.missing.join(", ") : ""}</div>
     <div class="src">${s.blocker ? s.blocker + " · " : ""}${s.source || ""} · ⏱️ ${signalTime(s)}</div>
   </div>`;
 }
@@ -169,9 +170,9 @@ function renderSetup(s) {
     : s.action === "PAPER_SELL" ? "PAPER SELL" : "WATCHING";
   const waiting = s.blocker === "AWAITING_RETEST" ||
     s.setup_state === "WAITING_FOR_RETEST";
-  const status = waiting ? "SETUP WAITING RETEST — not actionable"
+  const status = s.paper_actionable ? `${watchState} — paper only, not live`
+    : waiting ? "SETUP WAITING RETEST — not actionable"
     : blocked ? "SETUP BLOCKED"
-    : s.paper_actionable ? `${watchState} — paper only, not live`
     : `${side} SETUP (${watchState} — not actionable)`;
   const poi = s.poi_quality || s.zone?.poi_quality ||
     (s.zone?.has_fvg ? "OB + FVG" : "OB/FVG");
@@ -199,7 +200,8 @@ function renderSetup(s) {
     </table>
     <div class="why">${s.reason || "Valid 15M setup; waiting for the planned entry."}</div>
     ${nearestPoiLine(s)}
-    ${s.reasons ? `<div class="why">Score ${s.context_score} · ${s.reasons.join(" · ")} · age ${s.setup_age_min}m · expires ${s.expires_at || "—"} · invalidation ${s.invalidation} · zone ${s.entry_zone ? s.entry_zone.join("–") : "—"}</div>` : ""}
+    <div class="why">Score ${s.context_score ?? "—"} · tier ${s.poi_tier ?? "—"} · ${(s.reasons || []).join(" · ") || poi}${(s.missing || []).length ? " · missing: " + s.missing.join(", ") : ""} · age ${s.setup_age_min ?? "—"}m · expires ${s.expires_at || s.setup_expires_ts || "—"} · invalidation ${s.invalidation ?? stop ?? "—"} · zone ${s.entry_zone ? s.entry_zone.join("–") : (s.zone ? s.zone.bottom + "–" + s.zone.top : "—")}</div>
+    ${s.paper_actionable ? `<div class="why">${s.manual_verify || "Scanner only — cross-verify on CoinDCX before any manual trade; no orders placed."}</div>` : ""}
     <div class="src">${s.blocker || s.order_status || "PENDING_LIMIT"} · no price chasing · ${s.source || ""} · ⏱️ ${signalTime(s)}</div>
   </div>`;
 }
