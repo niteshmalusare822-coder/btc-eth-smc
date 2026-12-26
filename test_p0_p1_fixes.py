@@ -50,7 +50,7 @@ def test_watching_setup_not_labelled_plain_buy_sell():
 
 
 def test_viability_panel_is_invoked():
-    assert JS.count("loadViability()") >= 2  # definition call site + init
+    assert JS.count("loadViability(") >= 2  # definition + call site
 
 
 def test_signals_fetch_has_timeout():

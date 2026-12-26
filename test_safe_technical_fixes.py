@@ -323,5 +323,5 @@ def test_frontend_viability_polls_pending_report():
 
 
 def test_script_cache_bust_bumped():
-    assert "script.js?v=16" in HTML
-    assert "script.js?v=15" not in HTML
+    assert "script.js?v=17" in HTML
+    assert "script.js?v=16" not in HTML

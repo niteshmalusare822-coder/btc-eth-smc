@@ -321,7 +321,7 @@ async function loadSignals() {
         setStatus(`🟢 Live · ${n} actionable · ${setupCount} 15M setups${staleNote} · ${new Date().toLocaleTimeString("en-IN")}`,
           n > 0 || setupCount > 0 ? "#2ea043" : "#8b949e");
         signalsLoadedOnce = true;
-        /* Viability (/api/report/ETH) is a full 3-arm backtest. It used to
+        /* Viability (/api/report/ETH?bars=2000) is a 3-arm diagnostic backtest. It used to
          * fire on page load in parallel with the first signals scan and
          * compete for the same single Render worker. Start it only after
          * signals have loaded once; it is not awaited, so its own timeout
@@ -359,15 +359,20 @@ async function loadSignals() {
 }
 
 let viabilityLoading = false;
-async function loadViability() {
+/* Dashboard viability uses a 2,000-bar diagnostic window only.
+ * Research/full-history reports keep the backend 30,000-bar default. */
+const DASHBOARD_REPORT_BARS = 2000;
+const REPORT_WINDOW_LABEL =
+  "9-Day Diagnostic Window — Not Valid for Edge/Profitability Assessment";
+async function loadViability(symbol = "ETH") {
   const el = document.getElementById("viability");
   if (!el || viabilityLoading) return;
   viabilityLoading = true;
   const showMeasuring = (note) => {
     el.innerHTML = `<div class="verdict wait"><b>MEASURING</b>
-      <p>${note}</p></div>`;
+      <p>${REPORT_WINDOW_LABEL}</p><p>${note}</p></div>`;
   };
-  showMeasuring("Running three arms on ETH. The first run after a cold start takes a minute.");
+  showMeasuring(`Running three arms on ${symbol}. The first run after a cold start takes a minute.`);
   /* The report endpoint is stale-while-revalidate: it answers 202
    * {pending:true} while the first computation runs in the
    * background, and serves the previous verdict (labelled stale)
@@ -382,7 +387,7 @@ async function loadViability() {
         const killer = setTimeout(() => ctrl.abort(), 30000);
         let r, d;
         try {
-          r = await fetch(`${API}/api/report/ETH`,
+          r = await fetch(`${API}/api/report/${symbol}?bars=${DASHBOARD_REPORT_BARS}`,
             { signal: ctrl.signal, cache: "no-store" });
           d = await r.json().catch(() => ({}));
         } finally {
@@ -400,6 +405,7 @@ async function loadViability() {
             : "";
           el.innerHTML = `<div class="verdict ${v.profitable ? "good" : "bad"}">
             <b>${v.profitable ? "EDGE FOUND" : "NO EDGE"}</b>${staleNote}
+            <p>${REPORT_WINDOW_LABEL}</p>
             <p>${v.statement || "no verdict returned"}</p></div>`;
           return;
         }
@@ -413,6 +419,7 @@ async function loadViability() {
     throw new Error("report still computing after polling");
   } catch (e) {
     el.innerHTML = `<div class="verdict wait"><b>UNMEASURED</b>
+      <p>${REPORT_WINDOW_LABEL}</p>
       <p>Could not reach the report endpoint (${e.name === "AbortError" ? "timed out" : e.message}) after retries. The latest stored audit result remains the source of truth until the report endpoint is available.</p></div>`;
   } finally {
     viabilityLoading = false;
@@ -443,6 +450,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const viabilityEl = document.getElementById("viability");
   if (viabilityEl) {
     viabilityEl.innerHTML = `<div class="verdict wait"><b>WAITING</b>
+      <p>${REPORT_WINDOW_LABEL}</p>
       <p>Viability report loads after the first signals response, so it does not compete with the signals scan on a cold start.</p></div>`;
   }
   loadSignals();
