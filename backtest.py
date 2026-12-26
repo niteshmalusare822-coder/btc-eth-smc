@@ -414,9 +414,13 @@ def _open_trade(symbol, df, sig_i, side, level, stop_level, atr, cfg, tf_min,
         if structure_targets
         else (entry + 6 * atr if side == "bull" else entry - 6 * atr)
     )
+    _risk_pct = cfg.get("risk_pct")
     s = R.size_position(
         symbol, direction, entry, sl, atr=atr,
         structure_limit=lim, structure_targets=structure_targets,
+        tp_r_ladder=cfg.get("tp_r_ladder"),
+        max_risk_inr=(float(_risk_pct) * R.CAPITAL_INR
+                      if _risk_pct else None),
     )
     if not s.ok:
         return None, s.reason
@@ -668,7 +672,9 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
         has_trig = ctx["trigger"][i] == want and want is not None
         if has_trig:
             gates["matching_5m_trigger"] += 1
-        quality_pass = bool(ctx["quality"][i])
+        _pp = ctx.get("params") or {}
+        quality_pass = bool(ctx["quality"][i]) or (
+            bool(_pp.get("trigger_or_quality")) and has_trig)
         if has_bias and live_now and quality_pass:
             gates["quality_5m_pass"] += 1
             gates["required_gates_pass"] += 1
@@ -704,7 +710,8 @@ def run_arm(symbol, df5, ctx, arm, cfg, lo_i, hi_i, rng=None, matched=None):
         if arm == "smc_mtf":
             action, s, side, level, why = mtf.decide(
                 ctx["bias"][i], ctx["trigger"][i], ctx["setups"], ts,
-                quality=ctx["quality"][i], regime=ctx["regime"][i])
+                quality=ctx["quality"][i], regime=ctx["regime"][i],
+                p=ctx.get("params"))
             if action == "NO_TRADE":
                 continue
             gates["signals_generated"] += 1
@@ -918,10 +925,15 @@ DEFAULT_CFG = {"max_hold": 60, "rand_sl_atr": 1.0, "n_random": 400,
                "is_frac": 0.60, "wf_folds": 4, "seed": 42}
 
 
-def full_report(symbol, df5, df15, df1h, cfg=None, params=None):
+def full_report(symbol, df5, df15, df1h, cfg=None, params=None,
+                profile=None):
     started_at = time.perf_counter()
     cfg = {**DEFAULT_CFG, **(cfg or {})}
-    params = params or mtf.PARAMS
+    # Profile selectable (strict | paper_measurable); default is the
+    # STRATEGY_PROFILE env / paper_measurable dashboard default.
+    params = params or mtf.profile_params(profile)
+    cfg.setdefault("tp_r_ladder", params.get("tp_r_ladder"))
+    cfg.setdefault("risk_pct", params.get("risk_pct"))
     rng = np.random.default_rng(cfg["seed"])
 
     n = len(df5)
@@ -943,7 +955,10 @@ def full_report(symbol, df5, df15, df1h, cfg=None, params=None):
                "note": "strict chronological split, never shuffled",
            },
            "in_sample_bars": split - warm, "out_of_sample_bars": n - split,
-           "costs": R.cost_summary(), "params": params}
+           "costs": R.cost_summary(), "params": params,
+           "strategy_profile": params.get("strategy_profile"),
+           "profile_label": (mtf.PROFILE_LABEL
+                             if params.get("paper_only") else "STRICT PROFILE")}
     log, gate_report = [], {}
     timing_detail = {
         "arms": {},

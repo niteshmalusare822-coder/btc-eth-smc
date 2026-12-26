@@ -145,6 +145,11 @@ def _setup_fields(setup, entry: float, stop: float) -> dict:
         "setup_confirmed_ts": str(setup.confirmed_ts),
         "setup_expires_ts": str(setup.expires_ts),
         "setup_state": getattr(setup, "state", None),
+        "poi_tier": getattr(setup, "poi_tier", None),
+        "actionable_poi": bool(getattr(setup, "actionable_poi", True)),
+        "context_score": getattr(setup, "context_score", None),
+        "structure_confirmed": bool(getattr(setup, "structure_confirmed", False)),
+        "liquidity_sweep": bool(getattr(setup, "swept", False)),
     }
 
 
@@ -197,7 +202,7 @@ def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str) -> dict:
     }
 
 
-def build_signal(symbol: str) -> dict:
+def build_signal(symbol: str, profile: str | None = None) -> dict:
     """Build a causal setup from closed candles; never claim an order fill."""
     symbol = str(symbol).upper()
     frames, meta = D.load_mtf(symbol, LIVE_BARS_5M, allow_mixed=False, live=True)
@@ -209,14 +214,16 @@ def build_signal(symbol: str) -> dict:
         return _base(symbol, "NO_DATA", "Required closed timeframe data is unavailable", blocker="NO_DATA", source=(meta or {}).get("source"), data_quality=meta or {})
 
     df5, df15, df1h = (frames["5m"], frames["15m"], frames["1h"])
-    ctx = M.build_context(df5, df15, df1h)
+    params = M.profile_params(profile)
+    ctx = M.build_context(df5, df15, df1h, params)
     i = len(df5) - 1
     last_closed = M._ts(df5["ts"]).iat[i]
     bias, trigger, quality = ctx["bias"][i], ctx["trigger"][i], bool(ctx["quality"][i])
     regime = ctx["regime"][i]
 
     action, setup, side, level, blocker = M.decide(
-        bias, trigger, ctx["setups"], last_closed, quality=quality, regime=regime
+        bias, trigger, ctx["setups"], last_closed, quality=quality,
+        regime=regime, p=params
     )
     base = _base(
         symbol,
@@ -231,8 +238,19 @@ def build_signal(symbol: str) -> dict:
         data_quality=meta or {},
         quality_5m=quality,
         regime=regime,
+        strategy_profile=params.get("strategy_profile"),
+        profile_label=(M.PROFILE_LABEL if params.get("paper_only")
+                       else "STRICT PROFILE"),
+        paper_only=bool(params.get("paper_only")),
+        paper_actionable=False,
+        live_orders=False,
     )
 
+    # Scalping visibility: nearest POI + score + missing, even NO_TRADE.
+    _side = "bull" if bias == "BULLISH" else "bear" if bias == "BEARISH" else None
+    base["nearest_poi"] = M.nearest_poi(ctx["setups"], last_closed, _side,
+                                        float(df5["close"].iat[i]))
+    base["watchlist"] = base["nearest_poi"]  # near-miss + missing condition
     # A gate may block the trade, but still return active POI metadata for UI.
     # This is display-only; action remains NO_TRADE and no order is submitted.
     if action not in ("BUY", "SELL") or setup is None:
@@ -253,10 +271,14 @@ def build_signal(symbol: str) -> dict:
                 "signal_bar_age_seconds": round(signal_age, 1), "order_status": "EXPIRED"}
 
     targets = M.structure_targets_at(df15, ctx.get("swings_15m", []), last_closed, side, entry, max_targets=3)
-    sizing = R.size_position(symbol, action, entry, stop,
-                             atr=atr_5m(df5),
-                             structure_targets=targets,
-                             structure_limit=(targets[-1] if targets else None))
+    _risk_pct = params.get("risk_pct")
+    sizing = R.size_position(
+        symbol, action, entry, stop, atr=atr_5m(df5),
+        structure_targets=targets,
+        structure_limit=(targets[-1] if targets else None),
+        tp_r_ladder=params.get("tp_r_ladder"),
+        max_risk_inr=(float(_risk_pct) * R.CAPITAL_INR
+                      if _risk_pct else None))
     if not sizing.ok:
         return {**base, **fields, "action": "NO_TRADE", "reason": f"Sizing rejected setup: {sizing.reason}", "order_status": "NOT_TRADEABLE_SIZING"}
     reachable = [t for t in (sizing.tps or []) if t.get("reachable")]
@@ -285,7 +307,27 @@ def build_signal(symbol: str) -> dict:
                 "order_status": "NOT_TRADEABLE_COST"}
 
     tps = list(sizing.tps or [])[:3] + [None] * (3 - len(sizing.tps or []))
-    return {**base, **fields, "action": "WATCHING", "tradeable": False,
+    paper = bool(params.get("paper_only"))
+    return {**base, **fields,
+            "action": (f"PAPER_{action}" if paper else "WATCHING"),
+            "tradeable": False, "paper_actionable": paper,
+            "poi_tier": getattr(setup, "poi_tier", None),
+            "entry_zone": [float(setup.zone_bottom), float(setup.zone_top)],
+            "invalidation": float(stop),
+            "setup_age_min": round((now - _as_utc(setup.confirmed_ts)).total_seconds() / 60, 1) if _as_utc(setup.confirmed_ts) else None,
+            "expires_at": str(expires) if expires else None,
+            "reasons": [r for r, ok in [
+                (f"1H bias {bias}", True),
+                (f"{setup.poi_quality} POI tier {getattr(setup,'poi_tier',None)}", True),
+                ("liquidity sweep", bool(setup.swept)),
+                ("structure confirmation", bool(getattr(setup,"structure_confirmed",False))),
+                ("retest", setup.retest_ts is not None),
+                ("session VWAP aligned", bool(getattr(setup,"vwap_aligned",False))),
+                (f"context score {getattr(setup,'context_score',None)}", True),
+            ] if ok],
+            "manual_verify": "Scanner only — cross-verify on CoinDCX before any manual trade; no orders placed.",
+            "nearest_poi": base.get("nearest_poi"),
+            "context_score": getattr(setup, "context_score", None),
             "reason": ("Entry touched on a closed 5m candle; exchange fill is unverified. Do not treat as a fresh entry."
                        if state == "TOUCHED_UNVERIFIED" else
                        "Valid setup; scanner does not place orders. This is a setup alert, not an approved trade."),

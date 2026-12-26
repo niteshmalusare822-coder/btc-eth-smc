@@ -57,9 +57,14 @@ def state(mgr, setup_id):
 # -- config / default safety --------------------------------------------
 
 def test_disabled_by_default_and_env_defaults_conservative():
+    # Paper-measurable profile (owner-approved): paper manager defaults
+    # ON, hypothetical only, daily limit 200. Strict profile: OFF.
     cfg = PaperConfig.from_env({})
-    assert cfg.enabled is False and cfg.kill_switch is False
-    assert cfg.daily_loss_limit_inr == 700.0
+    assert cfg.enabled is True and cfg.kill_switch is False
+    assert cfg.daily_loss_limit_inr == 200.0
+    strict = PaperConfig.from_env({"STRATEGY_PROFILE": "strict"})
+    assert strict.enabled is False and strict.daily_loss_limit_inr == 700.0
+    cfg = strict
     assert cfg.max_concurrent == 2 and cfg.timeout_minutes == 300.0
     assert cfg.error is None
     res = PaperRiskManager(cfg).observe_signal(signal(), now=NOW)
@@ -387,5 +392,5 @@ def test_app_paper_status_endpoint_default_off():
     assert res.status_code == 200
     body = res.get_json()
     assert body["paper_only"] is True and body["live_orders"] is False
-    assert body["enabled"] is False  # production default: flag unset
+    assert body["enabled"] is True  # paper profile default; live_orders False
     assert "/api/paper-status" in client.get("/").get_json()["endpoints"]

@@ -29,8 +29,9 @@ def make_setup(side="bull", state="RETESTED", confirmed_h=0, expires_h=6,
 
 
 def decide(setups, at_h=2, bias="BULLISH", quality=True):
+    # Batch 3 semantics are the strict profile, preserved selectable.
     return M.decide(bias, "bull", setups, T0 + pd.Timedelta(hours=at_h),
-                    quality=quality)
+                    quality=quality, p=M.profile_params("strict"))
 
 
 # --- blocker states -------------------------------------------------------

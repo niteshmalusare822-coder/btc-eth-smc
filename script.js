@@ -102,6 +102,12 @@ function signalTime(s) {
 }
 
 /* A NO_TRADE renders its reason and all available gate state. */
+function nearestPoiLine(s) {
+  const n = s.nearest_poi;
+  if (!n) return "";
+  const miss = (n.missing || []).join(", ") || "nothing — awaiting 5M trigger";
+  return `<div class="why">Watchlist nearest POI: ${n.poi_quality} ${n.zone_bottom}–${n.zone_top} · entry ${n.entry} · ${n.distance_pct}% away · score ${n.context_score} · missing: ${miss}</div>`;
+}
 function renderFlat(s) {
   const bias = s.htf_bias_1h || "—";
   const trig = s.trigger_5m || "none";
@@ -131,6 +137,7 @@ function renderFlat(s) {
       ${chip("5M", trig, trig !== "none" && trig !== "")}
     </div>
     <div class="why">${s.reason || s.error || "no alignment"}</div>
+    ${nearestPoiLine(s)}
     <div class="src">${s.blocker ? s.blocker + " · " : ""}${s.source || ""} · ⏱️ ${signalTime(s)}</div>
   </div>`;
 }
@@ -157,11 +164,14 @@ function renderSetup(s) {
   const blocked = s.action === "NO_TRADE";
   // renderSetup only runs for non-actionable actions (BUY/SELL use
   // renderTicket), so never label these as a plain BUY/SELL setup.
-  const watchState = s.action === "TOUCHED" ? "TOUCHED" : "WATCHING";
+  const watchState = s.action === "TOUCHED" ? "TOUCHED"
+    : s.action === "PAPER_BUY" ? "PAPER BUY"
+    : s.action === "PAPER_SELL" ? "PAPER SELL" : "WATCHING";
   const waiting = s.blocker === "AWAITING_RETEST" ||
     s.setup_state === "WAITING_FOR_RETEST";
   const status = waiting ? "SETUP WAITING RETEST — not actionable"
     : blocked ? "SETUP BLOCKED"
+    : s.paper_actionable ? `${watchState} — paper only, not live`
     : `${side} SETUP (${watchState} — not actionable)`;
   const poi = s.poi_quality || s.zone?.poi_quality ||
     (s.zone?.has_fvg ? "OB + FVG" : "OB/FVG");
@@ -188,6 +198,8 @@ function renderSetup(s) {
       ${tpRows}
     </table>
     <div class="why">${s.reason || "Valid 15M setup; waiting for the planned entry."}</div>
+    ${nearestPoiLine(s)}
+    ${s.reasons ? `<div class="why">Score ${s.context_score} · ${s.reasons.join(" · ")} · age ${s.setup_age_min}m · expires ${s.expires_at || "—"} · invalidation ${s.invalidation} · zone ${s.entry_zone ? s.entry_zone.join("–") : "—"}</div>` : ""}
     <div class="src">${s.blocker || s.order_status || "PENDING_LIMIT"} · no price chasing · ${s.source || ""} · ⏱️ ${signalTime(s)}</div>
   </div>`;
 }
@@ -305,7 +317,9 @@ async function loadSignals() {
         (d.results || []).forEach(s => {
           const el = targets[s.symbol];
           if (!el) return;
-          el.innerHTML = (s.action === "BUY" || s.action === "SELL")
+          el.innerHTML = (s.action === "PAPER_BUY" || s.action === "PAPER_SELL")
+            ? renderSetup(s)
+            : (s.action === "BUY" || s.action === "SELL")
             ? renderTicket(s)
             // Render valid setups even if a separate gate blocks taking the trade.
             : s.setup_15m
@@ -314,11 +328,12 @@ async function loadSignals() {
           el.dataset.loaded = "1";
         });
 
-        const n = d.actionable ?? 0;
+        const n = d.paper_actionable ?? d.actionable ?? 0;
+        const profileNote = d.profile_label ? ` · ${d.profile_label}` : "";
         const setupCount = (d.results || []).filter(s => s.setup_15m).length;
         const staleNote = d.stale_results
           ? ` · ${d.stale_results} refreshing` : "";
-        setStatus(`🟢 Live · ${n} actionable · ${setupCount} 15M setups${staleNote} · ${new Date().toLocaleTimeString("en-IN")}`,
+        setStatus(`🟢 Live · ${n} paper signals · ${setupCount} 15M setups${staleNote}${profileNote} · ${new Date().toLocaleTimeString("en-IN")}`,
           n > 0 || setupCount > 0 ? "#2ea043" : "#8b949e");
         signalsLoadedOnce = true;
         /* Viability (/api/report/ETH?bars=2000) is a 3-arm diagnostic backtest. It used to

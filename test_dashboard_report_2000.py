@@ -28,7 +28,7 @@ def test_dashboard_pending_polling_and_label_preserved():
     assert LABEL in SCRIPT
     # Label rendered in waiting, measuring, verdict and unmeasured states.
     assert SCRIPT.count("${REPORT_WINDOW_LABEL}") >= 4
-    assert "script.js?v=17" in INDEX
+    assert "script.js?v=18" in INDEX
 
 
 def test_research_defaults_remain_30000():
@@ -52,12 +52,13 @@ def test_report_endpoint_bars_routing(monkeypatch):
     assert client.get("/api/report/ETH?bars=2000").status_code == 200
     assert client.get("/api/report/BTC?bars=2000").status_code == 200
     assert client.get("/api/report/ETH?bars=30000").status_code == 200
-    assert seen == [("rep", "ETH", 2000), ("rep", "BTC", 2000),
-                    ("rep", "ETH", 30000)]
+    assert seen == [("rep", "ETH", 2000, "paper_measurable"),
+                    ("rep", "BTC", 2000, "paper_measurable"),
+                    ("rep", "ETH", 30000, "paper_measurable")]
     # No-bars request uses the configured default (30,000 unless the
     # operator set REPORT_BARS_5M, which this change does not touch).
     assert client.get("/api/report/ETH").status_code == 200
-    assert seen[-1] == ("rep", "ETH", app_module.REPORT_BARS_5M)
+    assert seen[-1] == ("rep", "ETH", app_module.REPORT_BARS_5M, "paper_measurable")
 
 
 def test_other_report_family_defaults_unchanged():

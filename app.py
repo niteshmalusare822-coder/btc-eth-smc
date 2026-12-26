@@ -403,6 +403,10 @@ def health():
                     "commit": commit, "version": commit,
                     "symbols": SYMBOLS, "cached": len(_cache),
                     "default_report_bars": REPORT_BARS_5M,
+                    "strategy_profile": mtf.profile_name(),
+                    "profile_label": (mtf.PROFILE_LABEL
+                                      if mtf.profile_name() == "paper_measurable"
+                                      else "STRICT PROFILE"),
                     "min_report_bars": D.MIN_BACKTEST_BARS,
                     "max_report_bars": D.MAX_BACKTEST_BARS,
                     "time": int(time.time())})
@@ -418,7 +422,13 @@ def version():
 @app.route("/api/config")
 def config():
     return jsonify({"costs": R.cost_summary(),
-                    "params": mtf.PARAMS,
+                    "strategy_profile": mtf.profile_name(),
+                    "params": mtf.profile_params(),
+                    "profiles": {k: {"poi_mode": v.get("poi_mode"),
+                                     "tp_r_ladder": v.get("tp_r_ladder"),
+                                     "risk_pct": v.get("risk_pct"),
+                                     "paper_only": v.get("paper_only")}
+                                 for k, v in mtf.PROFILES.items()},
                     "leverage": {s: {"venue_max": R.MAX_LEVERAGE_BY_SYMBOL.get(s),
                                      "allowed": R.allowed_leverage(s)}
                                  for s in SYMBOLS}})
@@ -487,7 +497,9 @@ def signal_one(symbol):
     if symbol not in SYMBOLS:
         return jsonify({"error": f"symbol must be one of {SYMBOLS}"}), 400
     try:
-        res, hit = cached(("sig", symbol), SIGNAL_TTL, lambda: build_signal(symbol))
+        profile = mtf.profile_name(request.args.get("profile"))
+        res, hit = cached(("sig", symbol, profile), SIGNAL_TTL,
+                          lambda: build_signal(symbol, profile))
         _observe_paper(res)
         return jsonify({**_with_live_price(res, symbol), "from_cache": hit})
     except Exception as e:
@@ -497,6 +509,7 @@ def signal_one(symbol):
 
 @app.route("/api/signals")
 def signals():
+    profile = mtf.profile_name(request.args.get("profile"))
     out = []
     stale_count = 0
     for s in SYMBOLS:
@@ -506,8 +519,8 @@ def signals():
             # TTL expiry no longer makes one poll take 24-45s. First-ever
             # computation (no cache) still waits, as before. Paper
             # observation only sees fresh results, never stale repeats.
-            res, info = cached_swr(("sig", s), SIGNAL_TTL,
-                                   lambda s=s: build_signal(s))
+            res, info = cached_swr(("sig", s, profile), SIGNAL_TTL,
+                                   lambda s=s: build_signal(s, profile))
             if not info["stale"]:
                 _observe_paper(res)
             else:
@@ -521,6 +534,14 @@ def signals():
             out.append({"symbol": s, "action": "NO_TRADE", "error": str(e)})
     return jsonify({"generated_at": int(time.time()), "results": out,
                     "stale_results": stale_count,
+                    "strategy_profile": profile,
+                    "profile_label": (mtf.PROFILE_LABEL
+                                      if profile == "paper_measurable"
+                                      else "STRICT PROFILE"),
+                    "paper_only": profile == "paper_measurable",
+                    "live_orders": False,
+                    "paper_actionable": sum(
+                        1 for r in out if r.get("paper_actionable")),
                     "actionable": sum(1 for r in out
                                       if r.get("action") in ("BUY", "SELL")
                                       and r.get("tradeable"))})
@@ -544,8 +565,9 @@ def report(symbol):
         # its age past REPORT_TTL) while one background refresh runs;
         # with nothing cached yet, computation starts in the background
         # and the caller gets 202 pending to poll/retry against.
-        res, info = cached_swr(("rep", symbol, bars), REPORT_TTL,
-                               lambda: build_report(symbol, bars),
+        profile = mtf.profile_name(request.args.get("profile"))
+        res, info = cached_swr(("rep", symbol, bars, profile), REPORT_TTL,
+                               lambda: build_report(symbol, bars, profile),
                                wait_if_missing=False)
         if info["pending"]:
             return jsonify({"symbol": symbol, "status": "computing",

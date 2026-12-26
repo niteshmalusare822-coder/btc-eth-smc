@@ -255,7 +255,8 @@ class Sizing:
 
 def size_position(symbol, direction, entry, sl,
                   capital_inr=None, max_risk_inr=None, usdt_inr=None,
-                  atr=None, structure_limit=None, structure_targets=None):
+                  atr=None, structure_limit=None, structure_targets=None,
+                  tp_r_ladder=None):
     """Solve quantity from the stop distance with all costs inside the cap.
 
     structure_limit: the furthest price the market structure can plausibly
@@ -363,6 +364,7 @@ def size_position(symbol, direction, entry, sl,
         structure_limit=structure_limit,
         structure_targets=structure_targets,
         round_trip_cost=dynamic_round_trip_cost,
+        tp_r_ladder=tp_r_ladder,
     )
                       
     return Sizing(
@@ -383,7 +385,7 @@ def size_position(symbol, direction, entry, sl,
 
 def _rupee_targets(direction, entry, qty, usdt_inr, sl_dist,
                    atr=None, structure_limit=None, structure_targets=None,
-                   round_trip_cost=None):
+                   round_trip_cost=None, tp_r_ladder=None):
     """Build TP levels from confirmed market structure.
 
     structure_targets contains causal 15M opposing swing/liquidity levels.
@@ -417,7 +419,7 @@ def _rupee_targets(direction, entry, qty, usdt_inr, sl_dist,
     # The same thresholds are used by live and backtest.
     # ---------------------------------------------------------------
     if structure_targets:
-        minimum_r = TP_R_LADDER
+        minimum_r = list(tp_r_ladder or TP_R_LADDER)
         for raw_px in structure_targets[:7]:
             try:
                 px = float(raw_px)
@@ -473,7 +475,7 @@ def _rupee_targets(direction, entry, qty, usdt_inr, sl_dist,
     # ---------------------------------------------------------------
     # FALLBACK: existing R ladder
     # ---------------------------------------------------------------
-    for i, r_mult in enumerate(TP_R_LADDER, start=1):
+    for i, r_mult in enumerate(list(tp_r_ladder or TP_R_LADDER), start=1):
         move_px = r_mult * sl_dist
         px = (
             entry + move_px

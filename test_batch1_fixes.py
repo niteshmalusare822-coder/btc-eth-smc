@@ -104,16 +104,18 @@ def _setup():
 
 
 def test_decide_aligned_without_trigger():
-    # decide() ignores the trigger: bias + setup + quality is enough.
+    # Strict profile: decide() ignores trigger; bias+setup+quality enough.
+    # (Paper/scalping adds score threshold; covered separately.)
     ts = pd.Timestamp("2026-10-06 11:00")
-    action, *_ = M.decide("BULLISH", None, [_setup()], ts, quality=True)
+    action, *_ = M.decide("BULLISH", None, [_setup()], ts, quality=True, p=M.profile_params("strict"))
     assert action == "BUY"
     # Opposite-direction trigger also does not block decide().
-    action, *_ = M.decide("BULLISH", "bear", [_setup()], ts, quality=True)
+    action, *_ = M.decide("BULLISH", "bear", [_setup()], ts, quality=True, p=M.profile_params("strict"))
     assert action == "BUY"
     # Quality failure does block.
     action, _, _, _, code = M.decide("BULLISH", "bull", [_setup()], ts,
-                                     quality=False)
+                                     quality=False,
+                                     p=M.profile_params("strict"))
     assert action == "NO_TRADE" and code == "WEAK_5M_CONFIRMATION"
 
 

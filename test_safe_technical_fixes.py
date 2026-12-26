@@ -118,11 +118,11 @@ def test_swr_missing_wait_computes_synchronously():
 
 def test_report_endpoint_pending_then_served(monkeypatch):
     import app as A
-    key = ("rep", "ETH", A.REPORT_BARS_5M)
+    key = ("rep", "ETH", A.REPORT_BARS_5M, "paper_measurable")
     A._cache.pop(key, None)
     release = threading.Event()
 
-    def slow_report(symbol, bars):
+    def slow_report(symbol, bars, profile=None):
         release.wait(timeout=5)
         return {"symbol": symbol, "verdict": {"profitable": False,
                                               "statement": "no edge"}}
@@ -144,13 +144,13 @@ def test_report_endpoint_pending_then_served(monkeypatch):
 
 def test_report_endpoint_serves_stale_with_age(monkeypatch):
     import app as A
-    key = ("rep", "BTC", A.REPORT_BARS_5M)
+    key = ("rep", "BTC", A.REPORT_BARS_5M, "paper_measurable")
     A._cache[key] = (time.time() - 7200,
                      {"symbol": "BTC", "verdict": {"profitable": False,
                                                    "statement": "old"}})
     release = threading.Event()
 
-    def slow_report(symbol, bars):
+    def slow_report(symbol, bars, profile=None):
         release.wait(timeout=5)
         return {"symbol": symbol, "verdict": {"profitable": False,
                                               "statement": "new"}}
@@ -171,12 +171,12 @@ def test_report_endpoint_serves_stale_with_age(monkeypatch):
 def test_signals_endpoint_labels_stale_results(monkeypatch):
     import app as A
     for s in A.SYMBOLS:
-        A._cache[("sig", s)] = (time.time() - 1000,
+        A._cache[("sig", s, "paper_measurable")] = (time.time() - 1000,
                                 {"symbol": s, "action": "NO_TRADE",
                                  "tradeable": False})
     release = threading.Event()
 
-    def slow_signal(symbol):
+    def slow_signal(symbol, profile=None):
         release.wait(timeout=5)
         return {"symbol": symbol, "action": "NO_TRADE", "tradeable": False}
 
@@ -203,7 +203,7 @@ def test_shared_full_report_computes_once(monkeypatch):
         calls["load"] += 1
         return {"5m": "a", "15m": "b", "1h": "c"}, {"source": "coindcx"}
 
-    def fake_report(symbol, df5, df15, df1h):
+    def fake_report(symbol, df5, df15, df1h, profile=None):
         calls["report"] += 1
         return {"symbol": symbol, "trade_log": [{"arm": "smc"}],
                 "trade_log_total": 1}
@@ -217,7 +217,7 @@ def test_shared_full_report_computes_once(monkeypatch):
     assert rep1["source"] == "coindcx" and "data_quality" in rep1
     assert log["total"] == 1 and len(log["trades"]) == 1
     # Per-caller annotation must not leak into the shared cached report.
-    assert "source" not in RS._report_cache[("ETH", 2000)][1]
+    assert "source" not in RS._report_cache[("ETH", 2000, None)][1]
     assert rep2["trade_log"] == rep1["trade_log"]
 
 
@@ -323,5 +323,5 @@ def test_frontend_viability_polls_pending_report():
 
 
 def test_script_cache_bust_bumped():
-    assert "script.js?v=17" in HTML
-    assert "script.js?v=16" not in HTML
+    assert "script.js?v=18" in HTML
+    assert "script.js?v=17" not in HTML
