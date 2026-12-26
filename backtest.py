@@ -20,6 +20,7 @@ reported as fragile.
 
 from __future__ import annotations
 
+import os
 import time
 import numpy as np
 import pandas as pd
@@ -29,6 +30,18 @@ import poi_factors as poi
 import risk as R
 
 SESSION_HOURS = None  # e.g. (7, 22) UTC. None = all hours.
+
+# Per-candidate diagnostics ([COST_GATE_REJECT] / [NO_REACHABLE_TARGETS])
+# fire thousands of times per report scan. Off unless SMC_DEBUG_LOG is
+# set (same flag as risk.py); the reject reason is still returned to the
+# caller, so no information is lost by silencing the print.
+_DEBUG_LOG = os.environ.get("SMC_DEBUG_LOG", "").strip().lower() in (
+    "1", "true", "yes")
+
+
+def _debug_log(*args):
+    if _DEBUG_LOG:
+        print(*args, flush=True)
 
 
 # ---------------------------------------------------------------------------
@@ -88,7 +101,7 @@ def simulate(df, side, entry, sl, tps, start, max_hold, manage=True,
     # marked unreachable by risk.py, there is no valid TP path for this trade.
     live = [t for t in (tps or []) if t.get("reachable")]
     if not live:
-        print(
+        _debug_log(
             "[NO_REACHABLE_TARGETS]",
             tps
         )
@@ -443,7 +456,7 @@ def _open_trade(symbol, df, sig_i, side, level, stop_level, atr, cfg, tf_min,
     # stop costs Rs.700 — breakeven needs a 75% win rate.
     max_cost = float(cfg.get("max_cost_in_r", 0.75))
     if s.cost_in_r > max_cost:
-        print(
+        _debug_log(
             "[COST_GATE_REJECT]",
             symbol,
             "cost=", round(s.cost_in_r, 3),

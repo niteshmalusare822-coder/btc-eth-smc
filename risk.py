@@ -29,6 +29,20 @@ from dataclasses import dataclass, asdict
 # import went unnoticed until now.
 import numpy as np
 
+# Per-call sizing diagnostics ([TARGET_MIN_R_REJECT] / [TARGET_UNREACHABLE])
+# fire for nearly every candidate in a backtest/report scan -- thousands of
+# lines per /api/report request, which on Render's free tier costs real CPU
+# and log I/O in the same single worker that serves /api/signals. They are
+# off unless SMC_DEBUG_LOG is set; the information itself is preserved in
+# the returned targets (reachable flag + note), so nothing is lost.
+_DEBUG_LOG = os.environ.get("SMC_DEBUG_LOG", "").strip().lower() in (
+    "1", "true", "yes")
+
+
+def _debug_log(*args):
+    if _DEBUG_LOG:
+        print(*args, flush=True)
+
 # ── Account ────────────────────────────────────────────────────────────────
 CAPITAL_INR = float(os.environ.get("CAPITAL_INR", 10000))
 MAX_RISK_INR = float(os.environ.get("MAX_RISK_INR", 700))
@@ -422,7 +436,7 @@ def _rupee_targets(direction, entry, qty, usdt_inr, sl_dist,
             if target_index >= 3:
                 break
             if r_multiple < minimum_r[target_index]:
-                print(
+                _debug_log(
                     "[TARGET_MIN_R_REJECT]",
                     "price=", px,
                     "r=", round(r_multiple, 2),
@@ -479,7 +493,7 @@ def _rupee_targets(direction, entry, qty, usdt_inr, sl_dist,
                 reachable, why = False, "beyond the next liquidity level"
 
             if not reachable:
-                print(
+                _debug_log(
                     "[TARGET_UNREACHABLE]",
                     "price=", px,
                     "structure_limit=", structure_limit

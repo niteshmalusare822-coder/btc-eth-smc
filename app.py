@@ -84,17 +84,46 @@ REPORT_BARS_5M = D.clamp_bars(os.environ.get("REPORT_BARS_5M",
                                              D.DEFAULT_BACKTEST_BARS))
 
 _cache, _lock = {}, threading.Lock()
+_inflight = {}  # key -> threading.Event, set when the leader finishes
 
 
 def cached(key, ttl, fn):
-    now = time.time()
+    """TTL cache with per-key single-flight.
+
+    Concurrent callers for the same key share ONE computation: the first
+    caller (leader) runs fn(); the rest wait on its event and then read
+    the cached value. Without this, every dashboard poll that arrived
+    during a cold/expired computation started its own duplicate 17-symbol
+    scan or report backtest in the same single Render worker, and the
+    pile-up starved even /api/health. Different keys still compute in
+    parallel. If the leader raises, waiters loop and one becomes the new
+    leader, so each caller still sees its own success/failure rather
+    than a cached exception. TTL runs from completion, not from the
+    start of a long computation.
+    """
+    while True:
+        now = time.time()
+        with _lock:
+            hit = _cache.get(key)
+            if hit and now - hit[0] < ttl:
+                return hit[1], True
+            event = _inflight.get(key)
+            if event is None:
+                event = threading.Event()
+                _inflight[key] = event
+                break  # leader
+        event.wait()
+    try:
+        val = fn()
+    except BaseException:
+        with _lock:
+            _inflight.pop(key, None)
+        event.set()
+        raise
     with _lock:
-        hit = _cache.get(key)
-        if hit and now - hit[0] < ttl:
-            return hit[1], True
-    val = fn()
-    with _lock:
-        _cache[key] = (now, val)
+        _cache[key] = (time.time(), val)
+        _inflight.pop(key, None)
+    event.set()
     return val, False
 
 

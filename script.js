@@ -15,7 +15,18 @@ const SYMBOLS = ["BTC", "ETH", "SOL", "XRP", "AVAX", "LINK", "DOGE", "ADA", "DEX
 const REFRESH_MS = 30000;
 const SENTIMENT_REFRESH_MS = 300000;
 const PRICE_REFRESH_MS = 3000;
+/* Render free tier cold-starts in ~50s+ and a cold /api/signals computes
+ * 17 symbols sequentially, so the old 25s abort fired on essentially every
+ * cold load and blanked every card. First attempt gets 90s; retries get
+ * 45s (the server keeps computing / caches, so a retry usually lands on a
+ * warm cache) with backoff between attempts. */
+const SIGNALS_TIMEOUT_MS = 90000;
+const SIGNALS_RETRY_TIMEOUT_MS = 45000;
+const SIGNALS_MAX_ATTEMPTS = 3;
+const SIGNALS_BACKOFF_MS = [2000, 5000];
 let signalsLoading = false;
+let signalsLoadedOnce = false;
+let viabilityStarted = false;
 
 const CSS = `
 .sig{font-size:13px;line-height:1.55}
@@ -244,47 +255,85 @@ async function loadSignals() {
     }
   });
 
+  let lastError = null;
   try {
-    const ctrl = new AbortController();
-    const killer = setTimeout(() => ctrl.abort(), 25000);
-    let r;
-    try {
-      r = await fetch(`${API}/api/signals`, { cache: "no-store", signal: ctrl.signal });
-    } finally {
-      clearTimeout(killer);
+    for (let attempt = 1; attempt <= SIGNALS_MAX_ATTEMPTS; attempt++) {
+      try {
+        if (attempt > 1) {
+          setStatus(`🟡 Server waking — retrying signals (attempt ${attempt}/${SIGNALS_MAX_ATTEMPTS})…`,
+            "#d29922");
+        }
+        const ctrl = new AbortController();
+        const killer = setTimeout(() => ctrl.abort(),
+          attempt === 1 ? SIGNALS_TIMEOUT_MS : SIGNALS_RETRY_TIMEOUT_MS);
+        let r;
+        try {
+          r = await fetch(`${API}/api/signals`, { cache: "no-store", signal: ctrl.signal });
+        } finally {
+          clearTimeout(killer);
+        }
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const d = await r.json();
+
+        (d.results || []).forEach(s => {
+          const el = targets[s.symbol];
+          if (!el) return;
+          el.innerHTML = (s.action === "BUY" || s.action === "SELL")
+            ? renderTicket(s)
+            // Render valid setups even if a separate gate blocks taking the trade.
+            : s.setup_15m
+              ? renderSetup(s)
+              : renderFlat(s);
+          el.dataset.loaded = "1";
+        });
+
+        const n = d.actionable ?? 0;
+        const setupCount = (d.results || []).filter(s => s.setup_15m).length;
+        setStatus(`🟢 Live · ${n} actionable · ${setupCount} 15M setups · ${new Date().toLocaleTimeString("en-IN")}`,
+          n > 0 || setupCount > 0 ? "#2ea043" : "#8b949e");
+        signalsLoadedOnce = true;
+        /* Viability (/api/report/ETH) is a full 3-arm backtest. It used to
+         * fire on page load in parallel with the first signals scan and
+         * compete for the same single Render worker. Start it only after
+         * signals have loaded once; it is not awaited, so its own timeout
+         * never blocks the signals poll. */
+        if (!viabilityStarted) {
+          viabilityStarted = true;
+          loadViability();
+        }
+        return;
+      } catch (e) {
+        lastError = e;
+        if (attempt < SIGNALS_MAX_ATTEMPTS) {
+          await new Promise(res =>
+            setTimeout(res, SIGNALS_BACKOFF_MS[attempt - 1] || 5000));
+        }
+      }
     }
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const d = await r.json();
-
-    (d.results || []).forEach(s => {
-      const el = targets[s.symbol];
-      if (!el) return;
-      el.innerHTML = (s.action === "BUY" || s.action === "SELL")
-        ? renderTicket(s)
-        // Render valid setups even if a separate gate blocks taking the trade.
-        : s.setup_15m
-          ? renderSetup(s)
-          : renderFlat(s);
-    });
-
-    const n = d.actionable ?? 0;
-    const setupCount = (d.results || []).filter(s => s.setup_15m).length;
-    setStatus(`🟢 Live · ${n} actionable · ${setupCount} 15M setups · ${new Date().toLocaleTimeString("en-IN")}`,
-      n > 0 || setupCount > 0 ? "#2ea043" : "#8b949e");
+    throw lastError || new Error("signals unavailable");
   } catch (e) {
-    setStatus(`🔴 Disconnected (${e.message}) — retrying`, "#da3633");
+    const msg = e.name === "AbortError" ? "timed out — server may be waking" : e.message;
+    setStatus(signalsLoadedOnce
+      ? `🟡 Disconnected (${msg}) — showing last known signals, retrying`
+      : `🟡 Server waking (${msg}) — retrying`, "#d29922");
+    /* Never blank a card that already shows real data: keep the stale
+     * card. Only placeholders that never loaded get the unreachable note. */
     SYMBOLS.forEach(s => {
       const el = targets[s];
-      if (el) el.innerHTML = `<div class="sig"><div class="why">API unreachable</div></div>`;
+      if (el && el.dataset.loaded !== "1") {
+        el.innerHTML = `<div class="sig"><div class="why">API unreachable — retrying…</div></div>`;
+      }
     });
   } finally {
     signalsLoading = false;
   }
 }
 
+let viabilityLoading = false;
 async function loadViability() {
   const el = document.getElementById("viability");
-  if (!el) return;
+  if (!el || viabilityLoading) return;
+  viabilityLoading = true;
   el.innerHTML = `<div class="verdict wait"><b>MEASURING</b>
     <p>Running three arms on ETH. The first run after a cold start takes a minute.</p></div>`;
   try {
@@ -305,6 +354,8 @@ async function loadViability() {
   } catch (e) {
     el.innerHTML = `<div class="verdict wait"><b>UNMEASURED</b>
       <p>Could not reach the report endpoint (${e.name === "AbortError" ? "timed out after 120s" : e.message}). The latest stored audit result remains the source of truth until the report endpoint is available.</p></div>`;
+  } finally {
+    viabilityLoading = false;
   }
 }
 
@@ -329,8 +380,12 @@ document.addEventListener("DOMContentLoaded", () => {
     tf.disabled = true;
   }
 
+  const viabilityEl = document.getElementById("viability");
+  if (viabilityEl) {
+    viabilityEl.innerHTML = `<div class="verdict wait"><b>WAITING</b>
+      <p>Viability report loads after the first signals response, so it does not compete with the signals scan on a cold start.</p></div>`;
+  }
   loadSignals();
-  loadViability();
   loadMarketSentiment();
   setInterval(loadSignals, REFRESH_MS);
   setInterval(loadLivePrices, PRICE_REFRESH_MS);
