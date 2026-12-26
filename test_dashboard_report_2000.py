@@ -28,7 +28,7 @@ def test_dashboard_pending_polling_and_label_preserved():
     assert LABEL in SCRIPT
     # Label rendered in waiting, measuring, verdict and unmeasured states.
     assert SCRIPT.count("${REPORT_WINDOW_LABEL}") >= 4
-    assert "script.js?v=18" in INDEX
+    assert "script.js?v=19" in INDEX
 
 
 def test_research_defaults_remain_30000():

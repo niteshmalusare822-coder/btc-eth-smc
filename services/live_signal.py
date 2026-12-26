@@ -29,7 +29,12 @@ def _base(symbol: str, action: str, reason: str, **extra) -> dict:
         "max_cost_pct": MAX_COST_IN_R * 100.0, "risk_reward": None,
         "sl_distance_pct": None, "htf_bias_1h": "NEUTRAL", "setup_15m": False,
         "trigger_5m": "none", "zone": None, "blocker": None, "source": None,
-        "setup_state": None, "setup_blocked": False,
+        "setup_state": None, "setup_blocked": False, "paper_actionable": False,
+        "context_score": None, "poi_tier": None, "poi_quality": None,
+        "reasons": [], "missing": [], "nearest_poi": None, "watchlist": None,
+        "entry_zone": None, "invalidation": None, "setup_age_min": None,
+        "expires_at": None,
+            "manual_verify": "Scanner only — cross-verify on CoinDCX before any manual trade; no orders placed.",
         "last_closed": None, "signal_generated_at": datetime.now(timezone.utc).isoformat(),
     }
     result.update(extra)
@@ -168,6 +173,31 @@ def atr_5m(df5: pd.DataFrame, period: int = 14) -> float:
     return value if pd.notna(value) and value > 0 else 0.0
 
 
+
+def _display_fields(setup, bias=None, blocker=None):
+    """Score/tier/reasons/missing for every card state (display only)."""
+    now = datetime.now(timezone.utc)
+    confirmed = _as_utc(getattr(setup, "confirmed_ts", None))
+    expires = _as_utc(getattr(setup, "expires_ts", None))
+    reasons = [f"{getattr(setup,'poi_quality',None)} POI tier {getattr(setup,'poi_tier',None)}",
+               f"context score {getattr(setup,'context_score',None)}"]
+    if bias: reasons.insert(0, f"1H bias {bias}")
+    missing = []
+    for label, ok in [("liquidity sweep", bool(getattr(setup,"swept",False))),
+                      ("structure confirmation", bool(getattr(setup,"structure_confirmed",False))),
+                      ("retest", getattr(setup,"retest_ts",None) is not None),
+                      ("session VWAP alignment", bool(getattr(setup,"vwap_aligned",False)))]:
+        (reasons if ok else missing).append(label)
+    if getattr(setup,"poi_tier",1) and getattr(setup,"poi_tier",1) >= 3:
+        missing.append("FVG-only POI (not actionable)")
+    if blocker and blocker not in ("OK", None):
+        missing.append(str(blocker))
+    return {"reasons": reasons, "missing": missing,
+            "entry_zone": [float(setup.zone_bottom), float(setup.zone_top)],
+            "invalidation": float(setup.stop_level),
+            "setup_age_min": round((now-confirmed).total_seconds()/60,1) if confirmed else None,
+            "expires_at": str(expires) if expires else None}
+
 def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str) -> dict:
     """Expose a blocked 15M setup for display without allowing a trade.
 
@@ -194,6 +224,7 @@ def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str) -> dict:
     return {
         **base,
         **fields,
+        **_display_fields(candidate, bias, blocker),
         "action": "NO_TRADE",
         "tradeable": False,
         "setup_blocked": True,
@@ -325,6 +356,7 @@ def build_signal(symbol: str, profile: str | None = None) -> dict:
                 ("session VWAP aligned", bool(getattr(setup,"vwap_aligned",False))),
                 (f"context score {getattr(setup,'context_score',None)}", True),
             ] if ok],
+            "missing": _display_fields(setup, bias)["missing"],
             "manual_verify": "Scanner only — cross-verify on CoinDCX before any manual trade; no orders placed.",
             "nearest_poi": base.get("nearest_poi"),
             "context_score": getattr(setup, "context_score", None),
