@@ -1,7 +1,7 @@
 # 📅 Daily SMC MTF Audit Report (Auto-Reset at 10:00 AM IST)
 
 **Author:** Elite Quant Algorithmic Trader | SMC Specialist  
-**Date:** 2026-12-25 (Auto-Generated via collect.py)  
+**Date:** 2026-12-26 (Auto-Generated via collect.py)  
 **Objective:** Measure the production SMC_MTF rules against a matched-random null, then improve only when the improvement survives out-of-sample testing, walk-forward validation, and sensitivity checks.
 
 ## Canonical Strategy / Execution Contract
@@ -16,13 +16,13 @@
 
 ## Executive Summary & Latest Pooled Metrics
 - **Total Symbols Usable:** 17
-- **Total Trades Pooled:** 10
-- **Pooled Edge (INR):** 41.5
+- **Total Trades Pooled:** 8
+- **Pooled Edge (INR):** 42.5
 - **Standard Error:** 3.8
-- **Sigma (Z-Score):** 10.89
+- **Sigma (Z-Score):** 11.21
 - **Significant at 95%:** True
-- **Pooled Net PnL (INR):** -123.0
-- **Pooled Profit Factor:** 0.51
+- **Pooled Net PnL (INR):** -40.0
+- **Pooled Profit Factor:** 0.73
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
 
@@ -35,12 +35,13 @@ A relative edge is not enough for production. The strategy is **not considered p
 ## Per-Symbol Performance Table (T-1 trades only)
 | Symbol | Trades (T-1) | Win% | PF | Expectancy (INR) | Random Mean (OOS) | Edge (OOS) | Net PnL (INR) | WF Folds (OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| SOL | 2 | 100.0% | n/a | 37.5 | -56.3 | +41.0 | 75.0 | 4/4 |
-| XRP | 1 | 100.0% | n/a | 10.0 | -60.4 | +35.7 | 10.0 | 4/4 |
-| AVAX | 1 | 0.0% | 0.0 | -50.0 | -49.2 | +31.5 | -50.0 | 4/4 |
-| DEXE | 1 | 100.0% | n/a | 19.0 | -52.5 | +50.8 | 19.0 | 4/4 |
-| BNB | 2 | 50.0% | 0.46 | -13.5 | -60.1 | +31.7 | -27.0 | 4/4 |
-| LTC | 3 | 0.0% | 0.0 | -50.0 | -78.5 | +42.5 | -150.0 | 3/3 |
+| BTC | 1 | 0.0% | 0.0 | -50.0 | -54.2 | +38.0 | -50.0 | 4/4 |
+| ETH | 1 | 100.0% | n/a | 42.0 | -49.5 | +57.0 | 42.0 | 4/4 |
+| SOL | 1 | 0.0% | 0.0 | -50.0 | -52.2 | +43.1 | -50.0 | 4/4 |
+| XRP | 1 | 100.0% | n/a | 9.0 | -61.5 | +35.8 | 9.0 | 4/4 |
+| AVAX | 1 | 0.0% | 0.0 | -50.0 | -50.1 | +32.2 | -50.0 | 4/4 |
+| LINK | 1 | 100.0% | n/a | 14.0 | -67.0 | +46.2 | 14.0 | 3/4 |
+| ADA | 2 | 100.0% | n/a | 22.5 | -68.9 | +68.7 | 45.0 | 4/4 |
 
 ---
 *Note: This report is dynamically updated by the automated daily GitHub Action using `collect.py`.*
