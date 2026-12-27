@@ -35,9 +35,14 @@ def _base(symbol: str, action: str, reason: str, **extra) -> dict:
         "entry_zone": None, "invalidation": None, "setup_age_min": None,
         "expires_at": None,
             "manual_verify": "Scanner only — cross-verify on CoinDCX before any manual trade; no orders placed.",
-        "last_closed": None, "signal_generated_at": datetime.now(timezone.utc).isoformat(),
+        "last_closed": None, "last_closed_bar_open_utc": None,
+        "data_age_sec": None, "signal_bar_age_seconds": None,
+        "freshness_state": None,
+        "signal_generated_at": datetime.now(timezone.utc).isoformat(),
     }
     result.update(extra)
+    if result.get("last_closed") and not result.get("last_closed_bar_open_utc"):
+        result["last_closed_bar_open_utc"] = result["last_closed"]
     return result
 
 
@@ -196,7 +201,7 @@ def _display_fields(setup, bias=None, blocker=None):
             "entry_zone": [float(setup.zone_bottom), float(setup.zone_top)],
             "invalidation": float(setup.stop_level),
             "setup_age_min": round((now-confirmed).total_seconds()/60,1) if confirmed else None,
-            "expires_at": str(expires) if expires else None}
+            "expires_at": expires.isoformat() if expires else None}
 
 def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str) -> dict:
     """Expose a blocked 15M setup for display without allowing a trade.
@@ -221,6 +226,7 @@ def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str) -> dict:
     fields["setup_state"] = state
     if state in ("SETUP_EXPIRED", "SETUP_MITIGATED"):
         fields["setup_15m"] = False
+        fields["actionable_poi"] = False  # expired/mitigated is never actionable
     return {
         **base,
         **fields,
@@ -240,9 +246,9 @@ def build_signal(symbol: str, profile: str | None = None) -> dict:
     # A13: missing/corrupt data is NO_DATA, never NO_TRADE — the strategy
     # made no decision, so the dashboard must not imply that it did.
     if frames is None:
-        return _base(symbol, "NO_DATA", (meta or {}).get("error", "No market data"), blocker="NO_DATA", data_quality=meta or {})
+        return _base(symbol, "NO_DATA", (meta or {}).get("error", "No market data"), blocker="NO_DATA", freshness_state="DATA_UNAVAILABLE", data_quality=meta or {})
     if any(tf not in frames or frames[tf] is None or frames[tf].empty for tf in ("5m", "15m", "1h")):
-        return _base(symbol, "NO_DATA", "Required closed timeframe data is unavailable", blocker="NO_DATA", source=(meta or {}).get("source"), data_quality=meta or {})
+        return _base(symbol, "NO_DATA", "Required closed timeframe data is unavailable", blocker="NO_DATA", freshness_state="DATA_UNAVAILABLE", source=(meta or {}).get("source"), data_quality=meta or {})
 
     df5, df15, df1h = (frames["5m"], frames["15m"], frames["1h"])
     params = M.profile_params(profile)
@@ -277,6 +283,11 @@ def build_signal(symbol: str, profile: str | None = None) -> dict:
         live_orders=False,
     )
 
+    _bar_open = _as_utc(last_closed)
+    if _bar_open is not None:
+        _age = (datetime.now(timezone.utc) - (_bar_open + timedelta(minutes=5))).total_seconds()
+        base["data_age_sec"] = round(_age, 1)
+        base["signal_bar_age_seconds"] = round(_age, 1)
     # Scalping visibility: nearest POI + score + missing, even NO_TRADE.
     _side = "bull" if bias == "BULLISH" else "bear" if bias == "BEARISH" else None
     base["nearest_poi"] = M.nearest_poi(ctx["setups"], last_closed, _side,
@@ -346,7 +357,7 @@ def build_signal(symbol: str, profile: str | None = None) -> dict:
             "entry_zone": [float(setup.zone_bottom), float(setup.zone_top)],
             "invalidation": float(stop),
             "setup_age_min": round((now - _as_utc(setup.confirmed_ts)).total_seconds() / 60, 1) if _as_utc(setup.confirmed_ts) else None,
-            "expires_at": str(expires) if expires else None,
+            "expires_at": expires.isoformat() if expires else None,
             "reasons": [r for r, ok in [
                 (f"1H bias {bias}", True),
                 (f"{setup.poi_quality} POI tier {getattr(setup,'poi_tier',None)}", True),
