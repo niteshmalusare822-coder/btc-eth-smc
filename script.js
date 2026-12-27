@@ -74,6 +74,12 @@ const CSS = `
 .arms tr.hero td{color:#e6edf3;font-weight:600}
 .mtf-meta{display:flex;gap:14px;flex-wrap:wrap;color:#8b949e;font-size:11px;margin-top:8px}
 .fine{color:#484f58;font-size:11px;margin-top:10px}
+#early-watch{max-width:900px;margin:12px auto 0;color:#ddd}
+.ew{border:1px solid #5c6bc0;border-radius:10px;padding:12px;background:rgba(92,107,192,.08)}
+.ew h3{margin:0 0 4px;font-size:14px;letter-spacing:.04em}
+.ew .sub{color:#8b949e;font-size:11px;margin-bottom:8px}
+.ew-card{border-top:1px solid #2a2a3e;padding:8px 0;font-size:12px;line-height:1.55}
+.ew-card b.dir-buy{color:#3fb950}.ew-card b.dir-sell{color:#ff7b72}
 .lbl{color:#8b949e;font-size:10px;text-transform:uppercase;margin:12px 0 4px}
 `;
 
@@ -416,6 +422,32 @@ async function loadLivePrices() {
   }
 }
 
+
+/* Early WATCH: confirmed setups shown at confirmation time so a manual
+ * pending limit can be prepared before price runs away. Fresh only;
+ * backend watch_candidates already excludes stale/expired. Rendered
+ * in place via setHtmlIfChanged (no blink regression). */
+function renderEarlyWatch(d) {
+  const el = document.getElementById("early-watch");
+  if (!el) return;
+  const list = (d && d.watch_candidates) || [];
+  const tp = t => t && t.price != null ? px(t.price) + (t.r_multiple != null ? ` (${Number(t.r_multiple).toFixed(2)}R)` : "") : "—";
+  const cards = list.map(w => `
+    <div class="ew-card">
+      <b class="dir-${w.direction === "BUY" ? "buy" : "sell"}">WATCH ${w.direction}</b>
+      <b>${w.symbol}/USDT</b> · score ${w.context_score ?? "—"} · tier ${w.poi_tier ?? "—"}
+      ${w.paper_actionable ? "· PAPER signal" : "· confirmation pending"}
+      <br>Entry ${px(w.entry)} (zone ${w.entry_zone ? w.entry_zone.map(px).join("–") : "—"})
+      · SL ${px(w.sl)} · TP1 ${tp(w.tp1)} · TP2 ${tp(w.tp2)} · TP3 ${tp(w.tp3)}
+      <br>Distance ${w.distance_pct ?? "—"}% · expires ${fmtIST(w.expires_at)} · source ${w.source || "coindcx"}
+      <br><span class="why">${(w.reasons || []).join(" · ")}${(w.missing || []).length ? " · missing: " + w.missing.join(", ") : ""}</span>
+    </div>`).join("");
+  setHtmlIfChanged(el, `<div class="ew"><h3>👀 EARLY WATCH — pending limit sathi</h3>
+    <div class="sub">Setup confirm hotach dakhavto. CoinDCX var cross-verify kar, order scanner lavat nahi.</div>
+    ${list.length ? cards : `<div class="ew-card">Ata ekhi confirmed WATCH setup nahi.</div>`}
+    </div>`);
+}
+
 async function loadSignals() {
   if (signalsLoading) return;
   signalsLoading = true;
@@ -470,6 +502,7 @@ async function loadSignals() {
           el.dataset.loaded = "1";
         });
 
+        renderEarlyWatch(d);
         const n = d.paper_actionable ?? d.actionable ?? 0;
         const profileNote = d.profile_label ? ` · ${d.profile_label}` : "";
         const results = d.results || [];

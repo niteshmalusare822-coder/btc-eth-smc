@@ -663,6 +663,15 @@ def signals():
                         "freshness_state": "DATA_UNAVAILABLE",
                         "paper_actionable": False,
                         "freshness_reason": "signal computation failed; not a NO TRADE decision"})
+    watch_candidates = []
+    for r in out:
+        wc = r.get("watch_candidate")
+        if wc and r.get("freshness_state") in ("FRESH_SIGNAL", "FRESH_NO_TRADE"):
+            watch_candidates.append({**wc, "freshness_state": r.get("freshness_state"),
+                "paper_actionable": bool(r.get("paper_actionable")),
+                "action": r.get("action"), "source": r.get("source")})
+    watch_candidates.sort(key=lambda w: (-(w.get("context_score") or 0),
+                                         w.get("distance_pct") if w.get("distance_pct") is not None else 999))
     served = int(time.time())
     counts = {k: sum(1 for r in out if r.get("freshness_state") == k)
               for k in ("FRESH_SIGNAL", "FRESH_NO_TRADE", "STALE",
@@ -673,6 +682,7 @@ def signals():
                     "data_asof_oldest": asofs[0] if asofs else None,
                     "data_asof_newest": asofs[-1] if asofs else None,
                     "results": out,
+                    "watch_candidates": watch_candidates,
                     "fresh_count": counts["FRESH_SIGNAL"] + counts["FRESH_NO_TRADE"],
                     "stale_count": counts["STALE"],
                     "expired_count": counts["EXPIRED"],
