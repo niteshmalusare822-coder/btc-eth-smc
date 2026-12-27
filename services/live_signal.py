@@ -33,6 +33,7 @@ def _base(symbol: str, action: str, reason: str, **extra) -> dict:
         "context_score": None, "poi_tier": None, "poi_quality": None,
         "reasons": [], "missing": [], "nearest_poi": None, "watchlist": None,
         "entry_zone": None, "invalidation": None, "setup_age_min": None,
+        "watch_candidate": None,
         "expires_at": None,
             "manual_verify": "Scanner only — cross-verify on CoinDCX before any manual trade; no orders placed.",
         "last_closed": None, "last_closed_bar_open_utc": None,
@@ -203,7 +204,57 @@ def _display_fields(setup, bias=None, blocker=None):
             "setup_age_min": round((now-confirmed).total_seconds()/60,1) if confirmed else None,
             "expires_at": expires.isoformat() if expires else None}
 
-def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str) -> dict:
+
+def _watch_candidate(symbol, setup, bias, blocker, price, df5, df15, ctx, ts, params, state=None):
+    """Early WATCH candidate at setup confirmation (display only).
+
+    Reuses the same structure-target + sizing calculation as the signal
+    path so entry/SL/TP match. Only actual confirmed, still-active,
+    actionable-POI setups qualify; expired/mitigated/FVG-only never do.
+    No order is placed; this is for manual pending-limit preparation.
+    """
+    if setup is None or state in ("SETUP_EXPIRED", "SETUP_MITIGATED"):
+        return None
+    if not getattr(setup, "actionable_poi", True):
+        return None
+    if (getattr(setup, "poi_tier", 1) or 1) >= 3:
+        return None
+    expires = _as_utc(getattr(setup, "expires_ts", None))
+    now = datetime.now(timezone.utc)
+    if expires and now >= expires:
+        return None
+    side = getattr(setup, "side", None)
+    if side not in ("bull", "bear"):
+        return None
+    entry, stop = float(setup.entry_level), float(setup.stop_level)
+    direction = "BUY" if side == "bull" else "SELL"
+    targets = M.structure_targets_at(df15, ctx.get("swings_15m", []), ts, side, entry, max_targets=3)
+    risk_pct = params.get("risk_pct")
+    sizing = R.size_position(symbol, direction, entry, stop, atr=atr_5m(df5),
+        structure_targets=targets, structure_limit=(targets[-1] if targets else None),
+        tp_r_ladder=params.get("tp_r_ladder"),
+        max_risk_inr=(float(risk_pct) * R.CAPITAL_INR if risk_pct else None))
+    tps = list(sizing.tps or [])[:3] + [None] * (3 - len(sizing.tps or [])) if sizing.ok else [None, None, None]
+    disp = _display_fields(setup, bias, blocker)
+    return {
+        "symbol": symbol, "direction": direction, "side": side,
+        "entry": entry, "entry_zone": [float(setup.zone_bottom), float(setup.zone_top)],
+        "sl": stop, "invalidation": stop,
+        "tp1": tps[0], "tp2": tps[1], "tp3": tps[2],
+        "context_score": getattr(setup, "context_score", None),
+        "poi_tier": getattr(setup, "poi_tier", None),
+        "poi_quality": getattr(setup, "poi_quality", None),
+        "distance_pct": round(abs(entry - float(price)) / float(price) * 100, 3) if price else None,
+        "price": float(price) if price else None,
+        "expires_at": expires.isoformat() if expires else None,
+        "setup_confirmed_ts": str(getattr(setup, "confirmed_ts", "")),
+        "setup_age_min": disp["setup_age_min"],
+        "reasons": disp["reasons"], "missing": disp["missing"],
+        "blocker": blocker, "setup_state": state,
+        "note": "pending limit sathi — CoinDCX var cross-verify kar, order scanner lavat nahi",
+    }
+
+def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str, watch_ctx=None) -> dict:
     """Expose a blocked 15M setup for display without allowing a trade.
 
     A8: a WAITING_FOR_RETEST setup is visible (setup_15m True,
@@ -227,10 +278,16 @@ def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str) -> dict:
     if state in ("SETUP_EXPIRED", "SETUP_MITIGATED"):
         fields["setup_15m"] = False
         fields["actionable_poi"] = False  # expired/mitigated is never actionable
+    watch = None
+    if watch_ctx is not None:
+        watch = _watch_candidate(base.get("symbol"), candidate, bias, blocker,
+            base.get("price"), watch_ctx["df5"], watch_ctx["df15"],
+            watch_ctx["ctx"], ts, watch_ctx["params"], state=state)
     return {
         **base,
         **fields,
         **_display_fields(candidate, bias, blocker),
+        "watch_candidate": watch,
         "action": "NO_TRADE",
         "tradeable": False,
         "setup_blocked": True,
@@ -296,7 +353,7 @@ def build_signal(symbol: str, profile: str | None = None) -> dict:
     # A gate may block the trade, but still return active POI metadata for UI.
     # This is display-only; action remains NO_TRADE and no order is submitted.
     if action not in ("BUY", "SELL") or setup is None:
-        return _blocked_setup_payload(base, ctx["setups"], last_closed, bias, blocker)
+        return _blocked_setup_payload(base, ctx["setups"], last_closed, bias, blocker, watch_ctx={"df5": df5, "df15": df15, "ctx": ctx, "params": params})
 
     entry, stop = float(level), float(setup.stop_level)
     fields = _setup_fields(setup, entry, stop)
@@ -368,6 +425,7 @@ def build_signal(symbol: str, profile: str | None = None) -> dict:
                 (f"context score {getattr(setup,'context_score',None)}", True),
             ] if ok],
             "missing": _display_fields(setup, bias)["missing"],
+            "watch_candidate": _watch_candidate(symbol, setup, bias, blocker, current, df5, df15, ctx, last_closed, params),
             "manual_verify": "Scanner only — cross-verify on CoinDCX before any manual trade; no orders placed.",
             "nearest_poi": base.get("nearest_poi"),
             "context_score": getattr(setup, "context_score", None),
