@@ -29,7 +29,11 @@ let signalsLoadedOnce = false;
 let viabilityStarted = false;
 
 const CSS = `
-.sig{font-size:13px;line-height:1.55}
+#status{min-height:40px;display:flex;align-items:center;justify-content:center;text-align:center}
+.coin-card{min-height:360px}
+.sig{font-size:13px;line-height:1.55;min-height:300px}
+.sig .fresh-slot{min-height:34px;margin:8px 0}
+.sig .livepx{min-height:16px}
 .sig .act{display:inline-block;padding:3px 10px;border-radius:20px;
   font-size:11px;font-weight:700;letter-spacing:.05em;margin-bottom:8px}
 .sig .act.buy{background:#2ea043;color:#fff}
@@ -90,7 +94,76 @@ const pc = n => (n === null || n === undefined || isNaN(n)) ? "—" :
 
 function setStatus(text, colour) {
   const el = document.getElementById("status");
-  if (el) { el.textContent = text; el.style.color = colour || "#8b949e"; }
+  if (!el) return;
+  const c = colour || "#8b949e";
+  if (el.textContent !== text) el.textContent = text;
+  if (el.style.color !== c) el.style.color = c;
+}
+
+/* --- Blink fix: in-place DOM morphing ---------------------------------
+ * Polls used to replace every card's innerHTML, so the whole grid
+ * repainted and heights jumped. updateCard() skips identical HTML
+ * outright and otherwise morphs the existing DOM node by node,
+ * touching only changed text/attributes. Live-price text (updated
+ * every 3s in place) is preserved across signal renders so a 30s
+ * signal poll never reverts it to the older signal price. */
+const cardHtmlCache = new Map();
+function morphNode(oldNode, newNode) {
+  if (oldNode.nodeType !== newNode.nodeType ||
+      oldNode.nodeName !== newNode.nodeName) {
+    oldNode.replaceWith(newNode);
+    return;
+  }
+  if (oldNode.nodeType === Node.TEXT_NODE) {
+    if (oldNode.textContent !== newNode.textContent) {
+      oldNode.textContent = newNode.textContent;
+    }
+    return;
+  }
+  if (oldNode.nodeType !== Node.ELEMENT_NODE) return;
+  for (const attr of [...oldNode.attributes]) {
+    if (!newNode.hasAttribute(attr.name)) oldNode.removeAttribute(attr.name);
+  }
+  for (const attr of [...newNode.attributes]) {
+    if (oldNode.getAttribute(attr.name) !== attr.value) {
+      oldNode.setAttribute(attr.name, attr.value);
+    }
+  }
+  const oldKids = [...oldNode.childNodes];
+  const newKids = [...newNode.childNodes];
+  const n = Math.max(oldKids.length, newKids.length);
+  for (let i = 0; i < n; i++) {
+    if (i >= oldKids.length) oldNode.appendChild(newKids[i]);
+    else if (i >= newKids.length) oldKids[i].remove();
+    else morphNode(oldKids[i], newKids[i]);
+  }
+}
+function updateCard(el, html) {
+  if (!el) return;
+  if (cardHtmlCache.get(el.id) === html && el.innerHTML.trim()) return;
+  cardHtmlCache.set(el.id, html);
+  const livePx = el.querySelector(".livepx")?.textContent || "";
+  const price = el.querySelector(".px")?.textContent || "";
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html.trim();
+  const fresh = tpl.content.firstElementChild;
+  const existing = el.firstElementChild;
+  if (!existing || !fresh) { el.innerHTML = html; return; }
+  morphNode(existing, fresh);
+  const lp = el.querySelector(".livepx");
+  if (lp && livePx && lp.textContent !== livePx) lp.textContent = livePx;
+  const pxEl = el.querySelector(".px");
+  const sig = el.querySelector(".sig");
+  const isFresh = !sig || ["FRESH_SIGNAL","FRESH_NO_TRADE",""].includes(sig.dataset.freshness || "");
+  if (pxEl && price && livePx && isFresh && pxEl.textContent !== price) {
+    pxEl.textContent = price;
+  }
+}
+function setHtmlIfChanged(el, html) {
+  if (el && cardHtmlCache.get(el.id) !== html) {
+    cardHtmlCache.set(el.id, html);
+    el.innerHTML = html;
+  }
 }
 
 function chip(label, value, on) {
@@ -114,17 +187,18 @@ function fmtIST(value) {
 }
 function freshnessBanner(s) {
   const st = s.freshness_state;
-  if (!st || st === "FRESH_SIGNAL" || st === "FRESH_NO_TRADE") return "";
+  if (!st || st === "FRESH_SIGNAL" || st === "FRESH_NO_TRADE") return `<div class="fresh-slot"></div>`;
   const age = s.data_age_sec != null ? ` · data ${Math.round(s.data_age_sec / 60)}m old` : "";
   const err = s.refresh_error ? ` · refresh failed: ${s.refresh_error}` : s.refreshing ? " · refreshing…" : "";
   const label = st === "DATA_UNAVAILABLE" ? "🔴 DATA UNAVAILABLE — not a NO TRADE decision"
     : st === "EXPIRED" ? "EXPIRED SETUP — levels are historical only"
     : "🟠 STALE — not actionable";
-  return `<div class="fresh ${st === "STALE" ? "stale" : "bad"}">${label}${age} · data as of ${fmtIST(s.data_asof || s.signal_generated_at)}${err}</div>`;
+  return `<div class="fresh-slot fresh ${st === "STALE" ? "stale" : "bad"}">${label}${age} · data as of ${fmtIST(s.data_asof || s.signal_generated_at)}${err}</div>`;
 }
 function livePxLine(s) {
   return s.live_price != null
-    ? `<div class="livepx">Live price ${px(s.live_price)} · ${fmtIST(s.live_price_at)} · ${s.live_price_source || "coindcx"}</div>` : "";
+    ? `<div class="livepx">Live price ${px(s.live_price)} · ${fmtIST(s.live_price_at)} · ${s.live_price_source || "coindcx"}</div>`
+    : `<div class="livepx"></div>`;
 }
 function setupAgeMin(s) {
   const t = s.setup_confirmed_ts ? new Date(s.setup_confirmed_ts).getTime() : NaN;
@@ -315,11 +389,13 @@ async function loadLivePrices() {
       const el = card ? card.querySelector(".px") : null;
       const fresh = !sig || ["FRESH_SIGNAL","FRESH_NO_TRADE",""].includes(sig.dataset.freshness || "");
       if (el && fresh && info.live_price != null && info.age_sec < 10) {
-        el.textContent = px(info.live_price);
+        const t = px(info.live_price);
+        if (el.textContent !== t) el.textContent = t;
       }
       const lp = card ? card.querySelector(".livepx") : null;
       if (lp && info.live_price != null) {
-        lp.textContent = `Live price ${px(info.live_price)} · ${new Date().toLocaleTimeString("en-IN", {timeZone:"Asia/Kolkata"})} IST · ${info.source || "coindcx"}`;
+        const t = `Live price ${px(info.live_price)} · ${new Date().toLocaleTimeString("en-IN", {timeZone:"Asia/Kolkata"})} IST · ${info.source || "coindcx"}`;
+        if (lp.textContent !== t) lp.textContent = t;
       }
     });
   } catch (e) {
@@ -337,7 +413,7 @@ async function loadSignals() {
     const el = document.getElementById(s.toLowerCase() + "-content");
     targets[s] = el;
     if (el && !el.innerHTML.trim()) {
-      el.innerHTML = `<div class="sig"><div class="why">Loading…</div></div>`;
+      updateCard(el, `<div class="sig"><div class="why">Loading…</div></div>`);
     }
   });
 
@@ -370,14 +446,14 @@ async function loadSignals() {
         (d.results || []).forEach(s => {
           const el = targets[s.symbol];
           if (!el) return;
-          el.innerHTML = (s.action === "PAPER_BUY" || s.action === "PAPER_SELL")
+          updateCard(el, (s.action === "PAPER_BUY" || s.action === "PAPER_SELL")
             ? renderSetup(s)
             : (s.action === "BUY" || s.action === "SELL")
             ? renderTicket(s)
             // Render valid setups even if a separate gate blocks taking the trade.
             : s.setup_15m
               ? renderSetup(s)
-              : renderFlat(s);
+              : renderFlat(s));
           el.dataset.loaded = "1";
         });
 
@@ -425,7 +501,7 @@ async function loadSignals() {
     SYMBOLS.forEach(s => {
       const el = targets[s];
       if (el && el.dataset.loaded !== "1") {
-        el.innerHTML = `<div class="sig"><div class="why">API unreachable — retrying…</div></div>`;
+        updateCard(el, `<div class="sig"><div class="why">API unreachable — retrying…</div></div>`);
       }
     });
   } finally {
@@ -444,8 +520,8 @@ async function loadViability(symbol = "ETH") {
   if (!el || viabilityLoading) return;
   viabilityLoading = true;
   const showMeasuring = (note) => {
-    el.innerHTML = `<div class="verdict wait"><b>MEASURING</b>
-      <p>${REPORT_WINDOW_LABEL}</p><p>${note}</p></div>`;
+    setHtmlIfChanged(el, `<div class="verdict wait"><b>MEASURING</b>
+      <p>${REPORT_WINDOW_LABEL}</p><p>${note}</p></div>`);
   };
   showMeasuring(`Running three arms on ${symbol}. The first run after a cold start takes a minute.`);
   /* The report endpoint is stale-while-revalidate: it answers 202
@@ -478,10 +554,10 @@ async function loadViability(symbol = "ETH") {
           const staleNote = d.stale
             ? ` <span>(previous report, ${Math.round((d.cache_age_sec || 0) / 60)} min old — refreshing)</span>`
             : "";
-          el.innerHTML = `<div class="verdict ${v.profitable ? "good" : "bad"}">
+          setHtmlIfChanged(el, `<div class="verdict ${v.profitable ? "good" : "bad"}">
             <b>${v.profitable ? "EDGE FOUND" : "NO EDGE"}</b>${staleNote}
             <p>${REPORT_WINDOW_LABEL}</p>
-            <p>${v.statement || "no verdict returned"}</p></div>`;
+            <p>${v.statement || "no verdict returned"}</p></div>`);
           return;
         }
       } catch (e) {
@@ -493,9 +569,9 @@ async function loadViability(symbol = "ETH") {
     }
     throw new Error("report still computing after polling");
   } catch (e) {
-    el.innerHTML = `<div class="verdict wait"><b>UNMEASURED</b>
+    setHtmlIfChanged(el, `<div class="verdict wait"><b>UNMEASURED</b>
       <p>${REPORT_WINDOW_LABEL}</p>
-      <p>Could not reach the report endpoint (${e.name === "AbortError" ? "timed out" : e.message}) after retries. The latest stored audit result remains the source of truth until the report endpoint is available.</p></div>`;
+      <p>Could not reach the report endpoint (${e.name === "AbortError" ? "timed out" : e.message}) after retries. The latest stored audit result remains the source of truth until the report endpoint is available.</p></div>`);
   } finally {
     viabilityLoading = false;
   }
@@ -524,9 +600,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const viabilityEl = document.getElementById("viability");
   if (viabilityEl) {
-    viabilityEl.innerHTML = `<div class="verdict wait"><b>WAITING</b>
+    setHtmlIfChanged(viabilityEl, `<div class="verdict wait"><b>WAITING</b>
       <p>${REPORT_WINDOW_LABEL}</p>
-      <p>Viability report loads after the first signals response, so it does not compete with the signals scan on a cold start.</p></div>`;
+      <p>Viability report loads after the first signals response, so it does not compete with the signals scan on a cold start.</p></div>`);
   }
   loadSignals();
   loadMarketSentiment();
@@ -543,7 +619,7 @@ async function loadMarketSentiment() {
       const sentiment = result.data[0].value_classification;
       const value = result.data[0].value;
       const sentEl = document.getElementById("sentiment-text");
-      if (sentEl) sentEl.innerText = `${sentiment} (${value}/100)`;
+      if (sentEl && sentEl.innerText !== `${sentiment} (${value}/100)`) sentEl.innerText = `${sentiment} (${value}/100)`;
     }
   } catch (error) {
     console.log("Sentiment load error", error);
