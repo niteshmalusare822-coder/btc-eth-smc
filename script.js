@@ -108,12 +108,18 @@ function setStatus(text, colour) {
  * every 3s in place) is preserved across signal renders so a 30s
  * signal poll never reverts it to the older signal price. */
 const cardHtmlCache = new Map();
+/* Structural signature: sequence of element tags+classes. Positional
+ * morphing across a structure change (banner row added/removed,
+ * flat<->setup card) shifted nodes and left ghost/duplicate rows
+ * visible in the browser. Same signature -> morph text/attrs in
+ * place; different signature -> ONE atomic replaceChildren(), so
+ * old and new card never coexist in the DOM. */
+function structureSignature(node) {
+  if (node.nodeType !== Node.ELEMENT_NODE) return "#text";
+  const kids = [...node.childNodes].map(structureSignature).join(",");
+  return `${node.nodeName}.${node.className}[${kids}]`;
+}
 function morphNode(oldNode, newNode) {
-  if (oldNode.nodeType !== newNode.nodeType ||
-      oldNode.nodeName !== newNode.nodeName) {
-    oldNode.replaceWith(newNode);
-    return;
-  }
   if (oldNode.nodeType === Node.TEXT_NODE) {
     if (oldNode.textContent !== newNode.textContent) {
       oldNode.textContent = newNode.textContent;
@@ -131,16 +137,16 @@ function morphNode(oldNode, newNode) {
   }
   const oldKids = [...oldNode.childNodes];
   const newKids = [...newNode.childNodes];
-  const n = Math.max(oldKids.length, newKids.length);
-  for (let i = 0; i < n; i++) {
-    if (i >= oldKids.length) oldNode.appendChild(newKids[i]);
-    else if (i >= newKids.length) oldKids[i].remove();
-    else morphNode(oldKids[i], newKids[i]);
-  }
+  /* Same signature guarantees equal length and matching node kinds. */
+  for (let i = 0; i < oldKids.length; i++) morphNode(oldKids[i], newKids[i]);
 }
 function updateCard(el, html) {
   if (!el) return;
-  if (cardHtmlCache.get(el.id) === html && el.innerHTML.trim()) return;
+  /* Keyed container invariant: exactly one .sig child, ever. Prune
+   * any ghost duplicates left by older renders before deciding. */
+  const sigs = el.querySelectorAll(":scope > .sig");
+  sigs.forEach((n, i) => { if (i > 0) n.remove(); });
+  if (cardHtmlCache.get(el.id) === html && sigs.length === 1) return;
   cardHtmlCache.set(el.id, html);
   const livePx = el.querySelector(".livepx")?.textContent || "";
   const price = el.querySelector(".px")?.textContent || "";
@@ -148,8 +154,13 @@ function updateCard(el, html) {
   tpl.innerHTML = html.trim();
   const fresh = tpl.content.firstElementChild;
   const existing = el.firstElementChild;
-  if (!existing || !fresh) { el.innerHTML = html; return; }
-  morphNode(existing, fresh);
+  if (!fresh) return;
+  if (!existing || el.childElementCount !== 1 ||
+      structureSignature(existing) !== structureSignature(fresh)) {
+    el.replaceChildren(fresh);  // atomic: no ghost, no duplicate
+  } else {
+    morphNode(existing, fresh);
+  }
   const lp = el.querySelector(".livepx");
   if (lp && livePx && lp.textContent !== livePx) lp.textContent = livePx;
   const pxEl = el.querySelector(".px");
@@ -443,7 +454,9 @@ async function loadSignals() {
         if (!r.ok) throw new Error("HTTP " + r.status);
         const d = await r.json();
 
-        (d.results || []).forEach(s => {
+        /* Dedupe by symbol (last wins): a duplicated result row must
+         * never render a card twice in one poll. */
+        [...new Map((d.results || []).map(s => [s.symbol, s])).values()].forEach(s => {
           const el = targets[s.symbol];
           if (!el) return;
           updateCard(el, (s.action === "PAPER_BUY" || s.action === "PAPER_SELL")
