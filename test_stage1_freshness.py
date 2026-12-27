@@ -150,7 +150,7 @@ def test_header_states_and_fast_repoll():
     assert "🟢 Live" in JS and "🔴 Data unavailable" in JS
     assert "freshCount === results.length" in JS
     assert "setTimeout(loadSignals, 7000)" in JS
-    assert "script.js?v=20" in (ROOT / "index.html").read_text()
+    assert "script.js?v=21" in (ROOT / "index.html").read_text()
 
 
 def test_proactive_timer_and_bounds():
