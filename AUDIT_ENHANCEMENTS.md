@@ -17,9 +17,9 @@
 ## Executive Summary & Latest Pooled Metrics
 - **Total Symbols Usable:** 17
 - **Total Trades Pooled:** 8
-- **Pooled Edge (INR):** 42.5
-- **Standard Error:** 3.8
-- **Sigma (Z-Score):** 11.21
+- **Pooled Edge (INR):** 43.6
+- **Standard Error:** 3.9
+- **Sigma (Z-Score):** 11.3
 - **Significant at 95%:** True
 - **Pooled Net PnL (INR):** -40.0
 - **Pooled Profit Factor:** 0.73
@@ -35,12 +35,12 @@ A relative edge is not enough for production. The strategy is **not considered p
 ## Per-Symbol Performance Table (T-1 trades only)
 | Symbol | Trades (T-1) | Win% | PF | Expectancy (INR) | Random Mean (OOS) | Edge (OOS) | Net PnL (INR) | WF Folds (OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| BTC | 1 | 0.0% | 0.0 | -50.0 | -54.2 | +38.0 | -50.0 | 4/4 |
-| ETH | 1 | 100.0% | n/a | 42.0 | -49.5 | +57.0 | 42.0 | 4/4 |
-| SOL | 1 | 0.0% | 0.0 | -50.0 | -52.2 | +43.1 | -50.0 | 4/4 |
-| XRP | 1 | 100.0% | n/a | 9.0 | -61.5 | +35.8 | 9.0 | 4/4 |
+| BTC | 1 | 0.0% | 0.0 | -50.0 | -55.4 | +39.2 | -50.0 | 4/4 |
+| ETH | 1 | 100.0% | n/a | 42.0 | -51.2 | +58.7 | 42.0 | 4/4 |
+| SOL | 1 | 0.0% | 0.0 | -50.0 | -51.8 | +45.2 | -50.0 | 4/4 |
+| XRP | 1 | 100.0% | n/a | 9.0 | -64.8 | +41.7 | 9.0 | 4/4 |
 | AVAX | 1 | 0.0% | 0.0 | -50.0 | -50.1 | +32.2 | -50.0 | 4/4 |
-| LINK | 1 | 100.0% | n/a | 14.0 | -67.0 | +46.2 | 14.0 | 3/4 |
+| LINK | 1 | 100.0% | n/a | 14.0 | -66.1 | +46.6 | 14.0 | 3/4 |
 | ADA | 2 | 100.0% | n/a | 22.5 | -68.9 | +68.7 | 45.0 | 4/4 |
 
 ---
