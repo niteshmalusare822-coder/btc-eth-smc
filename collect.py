@@ -22,6 +22,9 @@ import research_data as RD  # CoinDCX historical loader
 import risk as Risk
 
 ARM = "SMC_MTF"
+# Audit reports always measure the owner-approved paper profile,
+# explicitly, never whatever STRATEGY_PROFILE happens to be in env.
+AUDIT_PROFILE = "paper_measurable"
 MATCHED = "MATCHED_RANDOM_vs_SMC_MTF"
 
 
@@ -57,7 +60,7 @@ def run_symbol(symbol, bars, cfg):
     if frames is None:
         return {"symbol": symbol, "error": (meta or {}).get("error", "no data")}
     rep = B.full_report(symbol, frames["5m"], frames["15m"], frames["1h"],
-                        cfg=cfg)
+                        cfg=cfg, profile=AUDIT_PROFILE)
     oos = {m["arm"]: m for m in rep.get("out_of_sample", [])}
     smc, rnd = oos.get(ARM, {}), oos.get(MATCHED, {})
     log = [t for t in (rep.get("trade_log") or []) if t.get("arm") == "smc_mtf"]
@@ -66,6 +69,7 @@ def run_symbol(symbol, bars, cfg):
         "symbol": symbol,
         "coverage_days": (meta or {}).get("coverage_days"),
         "source": (meta or {}).get("source"),
+        "strategy_profile": rep.get("strategy_profile"),
         "trades": smc.get("trades", 0),
         "win_rate_pct": smc.get("win_rate_pct"),
         "profit_factor": smc.get("profit_factor"),
@@ -199,33 +203,48 @@ def update_markdown_report(pool, rows):
     IST = timezone(timedelta(hours=5, minutes=30))
     report_date = datetime.now(IST).date() - timedelta(days=1)
 
-    md_content = f"""# 📅 Daily SMC MTF Audit Report (Auto-Reset at 10:00 AM IST)
+    params = M.profile_params(AUDIT_PROFILE)
+    generated_ist = datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
+    sources = sorted({str(r.get("source")) for r in rows if r.get("source")})
+    risk_pct = params.get("risk_pct")
+    risk_cap = (float(risk_pct) * Risk.CAPITAL_INR if risk_pct
+                else Risk.MAX_RISK_INR)
+    md_content = f"""# 📅 Daily SMC MTF Audit Report
 
-**Author:** Elite Quant Algorithmic Trader | SMC Specialist  
-**Date:** {report_date} (Auto-Generated via collect.py)  
-**Objective:** Measure the production SMC_MTF rules against a matched-random null, then improve only when the improvement survives out-of-sample testing, walk-forward validation, and sensitivity checks.
+**Date (T-1, IST):** {report_date} — trades that exited yesterday IST  
+**Generated:** {generated_ist} via collect.py (GitHub Action)  
+**Strategy profile:** `{AUDIT_PROFILE}` — {M.PROFILE_LABEL}  
+**Data source:** {", ".join(sources) if sources else "unknown"} (research loader label; venue per load is not independently verified)  
+**Objective:** Measure the SMC_MTF rules against a matched-random null, then improve only when the improvement survives out-of-sample testing, walk-forward validation, and sensitivity checks.
 
-## Canonical Strategy / Execution Contract
+## Canonical Strategy / Execution Contract (from profile_params)
 - **Measured arm:** `SMC_MTF`
 - **Matched null:** `MATCHED_RANDOM_vs_SMC_MTF`
-- **Risk cap:** Rs.{Risk.MAX_RISK_INR:.0f} inclusive of fees and slippage
+- **Paper only:** {bool(params.get('paper_only'))} · **POI mode:** `{params.get('poi_mode')}` · **Min context score:** {params.get('min_context_score')}
+- **Risk:** {float(risk_pct or 0) * 100:.2f}% of Rs.{Risk.CAPITAL_INR:.0f} = Rs.{risk_cap:.0f} cap inclusive of fees and slippage
+- **TP ladder (R):** {params.get('tp_r_ladder')}
 - **Backtest max cost gate:** {B.DEFAULT_CFG.get('max_cost_in_r', 0.75):.2f}R
-- **1H bias / 15M setup / 5M trigger:** trigger is informational; 5M quality blocks only when explicitly enabled
-- **Retest requirement:** {bool(M.PARAMS.get('require_retest', False))}
-- **Structure confirmation:** {bool(M.PARAMS.get('require_structure_confirmation', False))}
+- **1H bias mandatory:** {bool(params.get('bias_mandatory'))} (scored context in this profile) / 15M setup / 5M trigger informational
+- **Retest requirement:** {bool(params.get('require_retest', False))} (scored context, not mandatory)
+- **Structure confirmation:** {bool(params.get('require_structure_confirmation', False))} (scored context, not mandatory)
+- **Liquidity sweep requirement:** {bool(params.get('require_liquidity_sweep', False))} (scored context, not mandatory)
 - **Entry model:** `{B.DEFAULT_CFG.get('entry_model')}` at the canonical POI edge
 
-## Executive Summary & Latest Pooled Metrics
+## Full-Window Out-of-Sample Pooled Edge (not T-1)
 - **Total Symbols Usable:** {pool.get('symbols', 0)}
-- **Total Trades Pooled:** {pool.get('total_trades', 0)}
-- **Pooled Edge (INR):** {pool.get('pooled_edge_inr', 0)}
+- **Pooled Edge (INR/trade, full OOS window):** {pool.get('pooled_edge_inr', 0)}
 - **Standard Error:** {pool.get('standard_error', 0)}
 - **Sigma (Z-Score):** {pool.get('sigma', 0)}
 - **Significant at 95%:** {pool.get('significant_at_95pct', False)}
-- **Pooled Net PnL (INR):** {pool.get('pooled_net_inr', 0)}
-- **Pooled Profit Factor:** {pool.get('pooled_profit_factor', 'n/a')}
 - **Measured Arm:** {pool.get('measured_arm', ARM)}
 - **Matched Null:** {pool.get('matched_null', MATCHED)}
+
+## T-1 Day Results ({report_date} IST only)
+- **Total Trades Pooled (T-1):** {pool.get('total_trades', 0)}
+- **Pooled Net PnL (INR, T-1):** {pool.get('pooled_net_inr', 0)}
+- **Pooled Profit Factor (T-1):** {pool.get('pooled_profit_factor', 'n/a')}
+- **Long (T-1):** {pool.get('long')}
+- **Short (T-1):** {pool.get('short')}
 
 ## Verdict
 > {pool.get('verdict', 'No verdict available')}
@@ -234,7 +253,7 @@ def update_markdown_report(pool, rows):
 A relative edge is not enough for production. The strategy is **not considered profitable** unless OOS net P&L is positive, pooled/trade-level profit factor is above 1, the OOS sample is sufficient, walk-forward remains stable, and sensitivity runs do not collapse. A negative pooled net P&L is always a **NO-GO** even when the matched-random edge is positive.
 
 ## Per-Symbol Performance Table (T-1 trades only)
-| Symbol | Trades (T-1) | Win% | PF | Expectancy (INR) | Random Mean (OOS) | Edge (OOS) | Net PnL (INR) | WF Folds (OOS) |
+| Symbol | Trades (T-1) | Win% (T-1) | PF (T-1) | Expectancy (INR, T-1) | Random Mean (full OOS) | Edge (full OOS) | Net PnL (INR, T-1) | WF Folds (full OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 """
     for r in rows:
@@ -256,19 +275,6 @@ A relative edge is not enough for production. The strategy is **not considered p
 
 
 def main():
-    # --- DAILY AUTO-DELETE LOGIC (10:00 AM IST) ---
-    IST = timezone(timedelta(hours=5, minutes=30))
-    now_ist = datetime.now(IST)
-
-    # जर सकाळी १०:०० ते १०:१५ च्या दरम्यान असेल, तर जुना रिपोर्ट डिलीट करा
-    if now_ist.hour == 10 and now_ist.minute < 15:
-        files_to_clear = ["AUDIT_ENHANCEMENTS.md", "collect_results.json"]
-        for file in files_to_clear:
-            if os.path.exists(file):
-                os.remove(file)
-        print("🧹 10:00 AM IST: जुना रिपोर्ट डिलीट केला! Fresh report सुरू होत आहे...")
-    # ------------------------------------------------
-
     p = argparse.ArgumentParser()
     p.add_argument("--symbols", help="comma separated, e.g. BTC,ETH,SOL")
     p.add_argument("--from-file")

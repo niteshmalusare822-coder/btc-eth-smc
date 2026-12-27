@@ -49,6 +49,10 @@ import risk as R
 from services import live_signal as LS
 
 IST = timezone(timedelta(hours=5, minutes=30))
+# Explicit audit profile: same paper profile the dashboard runs,
+# never whatever STRATEGY_PROFILE happens to be in env.
+AUDIT_PROFILE = "paper_measurable"
+PARAMS = M.profile_params(AUDIT_PROFILE)
 
 STAGES = [
     ("1H Bias", {"HTF_NEUTRAL"}),
@@ -66,28 +70,29 @@ STAGES = [
 FIX_MAP = {
     "NO_REACHABLE_TARGETS": {
         "file": "risk.py",
-        "where": "_rupee_targets() (about line 331), TP_R_LADDER (about line 56); "
-                 "structure_limit is passed from live_signal.py (~143) and backtest.py (~311)",
+        "where": "_rupee_targets() (risk.py:386), TP_R_LADDER default (risk.py:70) "
+                 "overridden by profile tp_r_ladder; structure_limit from "
+                 "services/live_signal.py:233/374 and backtest.py:418",
         "grep": "grep -n \"TP_R_LADDER\\|structure_limit\\|def _rupee_targets\" risk.py services/live_signal.py backtest.py",
         "experiments": [
-            "A/B: lower the minimum R of TP1 in TP_R_LADDER (1.5 -> 1.0), behind a flag, default unchanged",
+            "Paper profile TP1 is already 1.0R (ladder 1.0/1.5/2.0); check structure_limit reachability instead",
             "A/B: structure_limit = farthest swing instead of the nearest, behind a flag",
-            "Check stop width first: a very wide OB-wick stop makes 1.5R unreachable by construction",
+            "Check stop width first: a very wide OB-wick stop makes even 1.0R unreachable by construction",
         ],
-        "caution": "Live does not pass atr to size_position(); backtest does. Align that before comparing.",
+        "caution": "Audit sizing now passes paper tp_r_ladder + causal atr_5m, matching live_signal.py.",
     },
     "SIZING_REJECTED": {
         "file": "risk.py",
-        "where": "size_position() (about line 216)",
+        "where": "size_position() (risk.py:256)",
         "grep": "grep -n \"def size_position\" risk.py",
         "experiments": ["Read the reject reason in the live card or in backtest 'rejected' counts"],
-        "caution": "Risk cap is Rs.700 including costs; do not raise it to get more trades.",
+        "caution": "Paper risk cap is 0.5% of capital including costs; do not raise it to get more trades.",
     },
     "SETUP_EXPIRED": {
         "file": "mtf_engine.py",
-        "where": "PARAMS['max_age'] (about line 52, env MAX_AGE_BARS) and expires_ts (about line 407)",
+        "where": "paper max_age=12 (mtf_engine.py:149), expires_ts set at mtf_engine.py:616",
         "grep": "grep -n \"max_age\\|MAX_AGE_BARS\\|expires_ts\" mtf_engine.py",
-        "experiments": ["A/B: max_age 24 -> 36 or 48 on in-sample bars, then check OOS"],
+        "experiments": ["A/B: paper max_age 12 -> longer on in-sample bars, then check OOS"],
         "caution": "A longer life lets older zones trade; check that win rate does not fall.",
     },
     "SETUP_MITIGATED": {
@@ -113,14 +118,14 @@ FIX_MAP = {
     },
     "MISSED_ENTRY": {
         "file": "services/live_signal.py",
-        "where": "classify_entry_state() (about line 49)",
+        "where": "classify_entry_state() in services/live_signal.py",
         "grep": "grep -n \"def classify_entry_state\" services/live_signal.py",
         "experiments": ["Not a strategy fault: price already went through the limit. Do not chase."],
         "caution": "",
     },
     "INVALIDATED": {
         "file": "services/live_signal.py",
-        "where": "classify_entry_state() (about line 49)",
+        "where": "classify_entry_state() in services/live_signal.py",
         "grep": "grep -n \"def classify_entry_state\" services/live_signal.py",
         "experiments": ["Not a strategy fault: price crossed the stop before entry."],
         "caution": "",
@@ -185,7 +190,8 @@ def judge_bar(sym, df5, ctx, i):
     bias = ctx["bias"][i]
     quality = bool(ctx["quality"][i])
     action, setup, side, level, code = M.decide(
-        bias, ctx["trigger"][i], ctx["setups"], ts, quality=quality)
+        bias, ctx["trigger"][i], ctx["setups"], ts, quality=quality,
+        p=PARAMS)
 
     if action not in ("BUY", "SELL") or setup is None:
         return code, None
@@ -195,9 +201,15 @@ def judge_bar(sym, df5, ctx, i):
         ctx["df15"], ctx.get("swings_15m", []), ts, side, entry, max_targets=3)
 
     with contextlib.redirect_stdout(io.StringIO()):      # silence risk.py prints
+        risk_pct = PARAMS.get("risk_pct")
         sizing = R.size_position(
-            sym, action, entry, stop, structure_targets=targets,
-            structure_limit=(targets[-1] if targets else None))
+            sym, action, entry, stop,
+            atr=LS.atr_5m(df5.iloc[:i + 1]),  # causal: bars up to i only
+            structure_targets=targets,
+            structure_limit=(targets[-1] if targets else None),
+            tp_r_ladder=PARAMS.get("tp_r_ladder"),
+            max_risk_inr=(float(risk_pct) * R.CAPITAL_INR
+                          if risk_pct else None))
 
     if not sizing.ok:
         return "SIZING_REJECTED", setup
@@ -246,7 +258,7 @@ def audit_symbol(sym, bars, hours=None):
         return None, f"{sym}: no data ({(meta or {}).get('error')})"
 
     df5, df15, df4 = frames["5m"], frames["15m"], frames["1h"]
-    ctx = M.build_context(df5, df15, df4)
+    ctx = M.build_context(df5, df15, df4, PARAMS)
     ts_all = M._ts(df5["ts"])
 
     # Data timestamps are naive UTC, same convention collect.py uses for exit_ts.
@@ -282,7 +294,8 @@ def audit_symbol(sym, bars, hours=None):
         "sym": sym, "bars": len(idxs), "bar_hist": bar_hist,
         "setups": len(setup_codes), "setup_final": setup_final,
         "last_code": last_code, "last_bias": str(ctx["bias"][last_i]),
-        "last_ts": str(ts_all.iat[last_i]),
+        "last_ts": str(ts_all.iat[last_i]) + " UTC",
+        "source": (meta or {}).get("source"),
     }, None
 
 
@@ -304,6 +317,7 @@ def main():
                   else f"last {a.hours:g}h")
 
     total_bars, total_setups = Counter(), Counter()
+    sources = set()
     blocks, notes = [], []
     for sym in syms:
         try:
@@ -314,6 +328,8 @@ def main():
             notes.append(err)
             print(err)
             continue
+        if res.get("source"):
+            sources.add(str(res["source"]))
         total_bars.update(res["bar_hist"])
         total_setups.update(res["setup_final"])
         blocks.append(snapshot_block(sym, res["last_code"], res["last_bias"])
@@ -341,7 +357,11 @@ def main():
 
     md = (
         "# Missed Trade Audit (generated with AUDIT_ENHANCEMENTS.md)\n\n"
-        f"**Date:** {report_date} (Auto-Generated via audit_missed.py)  \n"
+        f"**Date (T-1, IST):** {report_date}  \n"
+        f"**Generated:** {datetime.now(IST).strftime('%Y-%m-%d %H:%M IST')} via audit_missed.py  \n"
+        f"**Strategy profile:** `{AUDIT_PROFILE}` — {M.PROFILE_LABEL}  \n"
+        f"**TP ladder (R):** {PARAMS.get('tp_r_ladder')} · **Risk:** {float(PARAMS.get('risk_pct') or 0) * 100:.2f}% of capital  \n"
+        f"**Data source:** {', '.join(sorted(sources)) if sources else 'unknown'} (research loader label; venue per load is not independently verified)  \n"
         f"**Window:** {window_txt}  \n"
         f"**Symbols audited:** {len(blocks)} of {len(syms)}\n\n"
         "```text\n" + "\n".join(body) + "\n```\n\n"
