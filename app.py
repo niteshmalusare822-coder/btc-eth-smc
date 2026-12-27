@@ -33,6 +33,7 @@ import pandas as pd
 import threading
 import time
 import traceback
+from datetime import datetime, timezone
 
 import requests
 import socketio
@@ -76,6 +77,13 @@ CORS(app, resources={r"/api/*": {"origins": "*"}})
 
 SYMBOLS = ["BTC", "ETH", "DEXE", "SOL", "XRP", "AVAX", "LINK", "DOGE", "ADA", "BNB", "BANK", "SUI", "HBAR", "LTC", "BCH", "DOT", "1000PEPE"]
 SIGNAL_TTL = int(os.environ.get("SIGNAL_TTL", 120))
+# Stage 1 freshness (owner-approved): stale beyond 900s is DATA
+# UNAVAILABLE, never a fresh NO TRADE / PAPER BUY. Bar-age cap mirrors
+# live_signal MAX_SIGNAL_BAR_AGE_SECONDS default (600s = 2 x 5m bars).
+MAX_STALE_SEC = float(os.environ.get("MAX_STALE_SEC", 900))
+MAX_BAR_AGE_SEC = float(os.environ.get("MAX_BAR_AGE_SEC", 600))
+HUNG_REFRESH_SEC = float(os.environ.get("HUNG_REFRESH_SEC", 120))
+PROACTIVE_REFRESH = os.environ.get("SIGNAL_PROACTIVE_REFRESH", "1") != "0"
 REPORT_TTL = int(os.environ.get("REPORT_TTL", 3600))
 LIVE_BARS_5M = int(os.environ.get("LIVE_BARS_5M", 1200))
 # FIX 5: a 4000-bar default was about two weeks of 5m data. 10000 is the new
@@ -111,23 +119,30 @@ def cached(key, ttl, fn):
             if event is None:
                 event = threading.Event()
                 _inflight[key] = event
+                _inflight_started[key] = now
                 break  # leader
         event.wait()
     try:
         val = fn()
     except BaseException:
         with _lock:
-            _inflight.pop(key, None)
+            if _inflight.get(key) is event:
+                _inflight.pop(key, None)
+                _inflight_started.pop(key, None)
         event.set()
         raise
     with _lock:
-        _cache[key] = (time.time(), val)
-        _inflight.pop(key, None)
+        if _inflight.get(key) is event:
+            _cache[key] = (time.time(), val)
+            _inflight.pop(key, None)
+            _inflight_started.pop(key, None)
     event.set()
     return val, False
 
 
 _refresh_errors = {}
+_inflight_started = {}
+_proactive_started = False
 
 
 def _refresh_in_background(key, fn):
@@ -135,28 +150,42 @@ def _refresh_in_background(key, fn):
 
     Shares _inflight with cached(), so a background refresh and a
     synchronous caller for the same key never compute twice. A failed
-    refresh keeps the previous cached value (stale beats nothing) and
-    records the error for observability instead of poisoning the cache.
+    refresh keeps the previous cached value and records the error
+    (exposed via cached_swr info) instead of poisoning the cache.
+    A refresh running longer than HUNG_REFRESH_SEC is marked failed
+    and a new attempt is allowed; the hung thread's late result is
+    discarded by event-identity check so it cannot overwrite newer data.
     """
+    now = time.time()
     with _lock:
         if key in _inflight:
-            return False
+            started = _inflight_started.get(key, now)
+            if now - started <= HUNG_REFRESH_SEC:
+                return False
+            _refresh_errors[key] = (now, f"refresh hung >{HUNG_REFRESH_SEC:.0f}s; retrying")
+            _inflight.pop(key, None)
+            _inflight_started.pop(key, None)
         event = threading.Event()
         _inflight[key] = event
+        _inflight_started[key] = now
 
     def run():
         try:
             val = fn()
         except BaseException as e:  # keep serving the stale value
             with _lock:
-                _refresh_errors[key] = (time.time(), str(e))
-                _inflight.pop(key, None)
+                if _inflight.get(key) is event:
+                    _refresh_errors[key] = (time.time(), str(e))
+                    _inflight.pop(key, None)
+                    _inflight_started.pop(key, None)
             event.set()
             return
         with _lock:
-            _cache[key] = (time.time(), val)
-            _refresh_errors.pop(key, None)
-            _inflight.pop(key, None)
+            if _inflight.get(key) is event:
+                _cache[key] = (time.time(), val)
+                _refresh_errors.pop(key, None)
+                _inflight.pop(key, None)
+                _inflight_started.pop(key, None)
         event.set()
 
     threading.Thread(target=run, daemon=True,
@@ -164,20 +193,23 @@ def _refresh_in_background(key, fn):
     return True
 
 
-def cached_swr(key, ttl, fn, wait_if_missing=True):
+def _refresh_meta(key):
+    with _lock:
+        err = _refresh_errors.get(key)
+        refreshing = key in _inflight
+    return {"refreshing": refreshing,
+            "refresh_error": err[1] if err else None,
+            "refresh_error_at": int(err[0]) if err else None}
+
+
+def cached_swr(key, ttl, fn, wait_if_missing=True, max_stale_sec=None):
     """Stale-while-revalidate variant of cached().
 
-    Returns (value, info) where info carries from_cache / stale /
-    age_sec / refreshing / pending so callers can label staleness
-    honestly instead of hiding it.
-
-    - Fresh hit: served as-is.
-    - Stale hit: served immediately; one background refresh starts.
-    - Miss: computed synchronously when wait_if_missing (signals: the
-      dashboard needs a first answer), otherwise a background
-      computation starts and (None, pending info) is returned so the
-      caller can answer 202 instead of holding the request open for a
-      multi-minute report.
+    Returns (value, info); info carries from_cache / stale / age_sec /
+    refreshing / pending / refresh_error / refresh_error_at /
+    unavailable. Beyond max_stale_sec (when set) the value is still
+    returned for greyed historical display but info["unavailable"] is
+    True so callers must not present it as a fresh decision.
     """
     now = time.time()
     with _lock:
@@ -185,26 +217,117 @@ def cached_swr(key, ttl, fn, wait_if_missing=True):
         inflight = key in _inflight
     if hit is not None:
         age = now - hit[0]
-        if age < ttl:
+        unavailable = max_stale_sec is not None and age > max_stale_sec
+        if age < ttl and not unavailable:
             return hit[1], {"from_cache": True, "stale": False,
-                            "age_sec": round(age, 1),
-                            "refreshing": inflight, "pending": False}
+                            "age_sec": round(age, 1), "pending": False,
+                            "unavailable": False, **_refresh_meta(key)}
+        meta = _refresh_meta(key)  # prior error, before retry may clear it
         started = _refresh_in_background(key, fn)
         return hit[1], {"from_cache": True, "stale": True,
-                        "age_sec": round(age, 1),
-                        "refreshing": started or inflight,
-                        "pending": False}
+                        "age_sec": round(age, 1), "pending": False,
+                        "unavailable": unavailable,
+                        **meta, "refreshing": started or meta["refreshing"]}
     if not wait_if_missing:
         started = _refresh_in_background(key, fn)
         return None, {"from_cache": False, "stale": False, "age_sec": None,
-                      "refreshing": True, "pending": True,
-                      "refresh_started": started}
+                      "pending": True, "unavailable": False,
+                      "refresh_started": started, **_refresh_meta(key),
+                      "refreshing": True}
     val, from_cache = cached(key, ttl, fn)
     return val, {"from_cache": from_cache, "stale": False, "age_sec": 0.0,
-                 "refreshing": False, "pending": False}
+                 "pending": False, "unavailable": False,
+                 **_refresh_meta(key), "refreshing": False}
 
 
+def _parse_ts(value):
+    """Parse ISO/epoch timestamps as aware UTC; naive means UTC."""
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(float(value), tz=timezone.utc)
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
+
+def classify_freshness(row, info, now=None):
+    """Serve-time freshness classification on a COPY of the cached row.
+
+    Precedence: DATA_UNAVAILABLE > EXPIRED > STALE > FRESH_SIGNAL /
+    FRESH_NO_TRADE. Expired/stale/unavailable rows are never
+    paper_actionable. Cached objects are never mutated.
+    """
+    now = now or datetime.now(timezone.utc)
+    out = dict(row or {})
+    age = info.get("age_sec")
+    generated = _parse_ts(out.get("signal_generated_at"))
+    last_closed = _parse_ts(out.get("last_closed_bar_open_utc") or out.get("last_closed"))
+    expires = _parse_ts(out.get("expires_at") or out.get("setup_expires_ts"))
+    signal_age = (now - generated).total_seconds() if generated else age
+    bar_age = (now - last_closed).total_seconds() - 300 if last_closed else None
+    is_signal = bool(out.get("paper_actionable")) or out.get("action") in ("PAPER_BUY", "PAPER_SELL", "BUY", "SELL")
+    if out.get("error") or out.get("action") == "NO_DATA" or info.get("unavailable") or (age is not None and age > MAX_STALE_SEC):
+        state, reason = "DATA_UNAVAILABLE", "data unavailable or older than max stale cap; not a NO TRADE decision"
+    elif expires is not None and expires <= now:
+        state, reason = "EXPIRED", "setup expired; levels are historical only"
+    elif info.get("stale") or (age is not None and age > SIGNAL_TTL) or (bar_age is not None and bar_age > MAX_BAR_AGE_SEC) or (info.get("refresh_error") and age):
+        state, reason = "STALE", "signal data is stale; refreshing or refresh failed"
+    elif is_signal:
+        state, reason = "FRESH_SIGNAL", "fresh signal"
+    else:
+        state, reason = "FRESH_NO_TRADE", "fresh data; no trade setup"
+    out["freshness_state"] = state
+    out["freshness_reason"] = reason
+    out["data_age_sec"] = round(age, 1) if age is not None else (round(signal_age, 1) if signal_age is not None else None)
+    out["signal_age_sec"] = round(signal_age, 1) if signal_age is not None else None
+    out["bar_age_sec"] = round(bar_age, 1) if bar_age is not None else None
+    out["cache_stale"] = state in ("STALE", "DATA_UNAVAILABLE")
+    out["cache_age_sec"] = round(age, 1) if age is not None else None
+    out["refreshing"] = bool(info.get("refreshing"))
+    out["refresh_error"] = info.get("refresh_error")
+    out["refresh_error_at"] = info.get("refresh_error_at")
+    out["served_at"] = int(now.timestamp())
+    out["data_asof"] = out.get("signal_generated_at") or out.get("last_closed")
+    if state != "FRESH_SIGNAL":
+        out["paper_actionable"] = False
+    return out
+
+
+def _proactive_refresh_loop():
+    """Backend timer: refresh signal caches before they go stale.
+
+    Single-flight per key (existing _inflight) caps concurrency;
+    BTC/ETH first. Only keys already computed are refreshed, so an
+    idle server with no dashboard use does no strategy work beyond
+    keeping warm what was already requested.
+    """
+    while True:
+        time.sleep(60)
+        try:
+            profile = mtf.profile_name()
+            for s in SYMBOLS:
+                key = ("sig", s, profile)
+                with _lock:
+                    hit = _cache.get(key)
+                if hit and time.time() - hit[0] > max(30, SIGNAL_TTL - 60):
+                    _refresh_in_background(key, lambda s=s: build_signal(s, profile))
+        except Exception:
+            traceback.print_exc()
+
+
+def start_proactive_refresh_once():
+    global _proactive_started
+    if not PROACTIVE_REFRESH:
+        return
+    with _lock:
+        if _proactive_started:
+            return
+        _proactive_started = True
+    threading.Thread(target=_proactive_refresh_loop, daemon=True,
+                     name="signal-proactive-refresh").start()
 
 
 # A16: entry-touch logic lives only in services/live_signal.py
@@ -376,11 +499,18 @@ def _coindcx_rest_prices():
 
 
 def _with_live_price(res, symbol):
-    """Copy a cached ticket and attach the freshest live price, if any."""
+    """Copy a cached ticket and attach labelled live price, if any.
+
+    Live price is a separate field with timestamp/source; it never
+    overwrites the signal's own price/levels (frontend enforces too).
+    """
     res = dict(res)
-    fresh = live_price_fresh(symbol)
-    if fresh is not None:
-        res["live_price"] = fresh
+    with LIVE_WS_LOCK:
+        entry = LIVE_PRICE.get(symbol)
+    if entry and time.time() - entry["updated_at"] <= LIVE_PRICE_MAX_AGE:
+        res["live_price"] = entry["price"]
+        res["live_price_at"] = int(entry["updated_at"])
+        res["live_price_source"] = "coindcx_ws"
     return res
 
 
@@ -497,43 +627,57 @@ def signal_one(symbol):
     if symbol not in SYMBOLS:
         return jsonify({"error": f"symbol must be one of {SYMBOLS}"}), 400
     try:
+        start_proactive_refresh_once()
         profile = mtf.profile_name(request.args.get("profile"))
-        res, hit = cached(("sig", symbol, profile), SIGNAL_TTL,
-                          lambda: build_signal(symbol, profile))
-        _observe_paper(res)
-        return jsonify({**_with_live_price(res, symbol), "from_cache": hit})
+        res, info = cached_swr(("sig", symbol, profile), SIGNAL_TTL,
+                               lambda: build_signal(symbol, profile),
+                               max_stale_sec=MAX_STALE_SEC)
+        row = classify_freshness(_with_live_price(res, symbol), info)
+        if row["freshness_state"] in ("FRESH_SIGNAL", "FRESH_NO_TRADE"):
+            _observe_paper(res)
+        return jsonify({**row, "from_cache": info["from_cache"]})
     except Exception as e:
         traceback.print_exc()
-        return jsonify({"symbol": symbol, "action": "NO_TRADE", "error": str(e)}), 500
+        return jsonify({"symbol": symbol, "action": "NO_TRADE",
+                        "freshness_state": "DATA_UNAVAILABLE",
+                        "paper_actionable": False, "error": str(e)}), 500
 
 
 @app.route("/api/signals")
 def signals():
+    start_proactive_refresh_once()
     profile = mtf.profile_name(request.args.get("profile"))
     out = []
-    stale_count = 0
     for s in SYMBOLS:
         try:
-            # SWR: a stale per-symbol result is served immediately with
-            # its age while one background refresh recomputes it, so a
-            # TTL expiry no longer makes one poll take 24-45s. First-ever
-            # computation (no cache) still waits, as before. Paper
-            # observation only sees fresh results, never stale repeats.
             res, info = cached_swr(("sig", s, profile), SIGNAL_TTL,
-                                   lambda s=s: build_signal(s, profile))
-            if not info["stale"]:
+                                   lambda s=s: build_signal(s, profile),
+                                   max_stale_sec=MAX_STALE_SEC)
+            row = classify_freshness(_with_live_price(res, s), info)
+            if row["freshness_state"] in ("FRESH_SIGNAL", "FRESH_NO_TRADE"):
                 _observe_paper(res)
-            else:
-                stale_count += 1
-            row = _with_live_price(res, s)
-            row["cache_stale"] = info["stale"]
-            row["cache_age_sec"] = info["age_sec"]
             out.append(row)
         except Exception as e:
             traceback.print_exc()
-            out.append({"symbol": s, "action": "NO_TRADE", "error": str(e)})
-    return jsonify({"generated_at": int(time.time()), "results": out,
-                    "stale_results": stale_count,
+            out.append({"symbol": s, "action": "NO_TRADE", "error": str(e),
+                        "freshness_state": "DATA_UNAVAILABLE",
+                        "paper_actionable": False,
+                        "freshness_reason": "signal computation failed; not a NO TRADE decision"})
+    served = int(time.time())
+    counts = {k: sum(1 for r in out if r.get("freshness_state") == k)
+              for k in ("FRESH_SIGNAL", "FRESH_NO_TRADE", "STALE",
+                        "EXPIRED", "DATA_UNAVAILABLE")}
+    asofs = sorted(r["data_asof"] for r in out if r.get("data_asof"))
+    return jsonify({"served_at": served,
+                    "generated_at": served,  # deprecated alias of served_at
+                    "data_asof_oldest": asofs[0] if asofs else None,
+                    "data_asof_newest": asofs[-1] if asofs else None,
+                    "results": out,
+                    "fresh_count": counts["FRESH_SIGNAL"] + counts["FRESH_NO_TRADE"],
+                    "stale_count": counts["STALE"],
+                    "expired_count": counts["EXPIRED"],
+                    "unavailable_count": counts["DATA_UNAVAILABLE"],
+                    "stale_results": counts["STALE"] + counts["EXPIRED"] + counts["DATA_UNAVAILABLE"],
                     "strategy_profile": profile,
                     "profile_label": (mtf.PROFILE_LABEL
                                       if profile == "paper_measurable"
@@ -541,10 +685,12 @@ def signals():
                     "paper_only": profile == "paper_measurable",
                     "live_orders": False,
                     "paper_actionable": sum(
-                        1 for r in out if r.get("paper_actionable")),
+                        1 for r in out if r.get("paper_actionable")
+                        and r.get("freshness_state") == "FRESH_SIGNAL"),
                     "actionable": sum(1 for r in out
                                       if r.get("action") in ("BUY", "SELL")
-                                      and r.get("tradeable"))})
+                                      and r.get("tradeable")
+                                      and r.get("freshness_state") == "FRESH_SIGNAL")})
 
 
 @app.route("/api/paper-status")
@@ -588,6 +734,8 @@ def report(symbol):
                         "stale": info["stale"],
                         "cache_age_sec": info["age_sec"],
                         "refreshing": info["refreshing"],
+                        "refresh_error": info.get("refresh_error"),
+                        "refresh_error_at": info.get("refresh_error_at"),
                         "pending": False})
     except Exception as e:
         traceback.print_exc()

@@ -45,6 +45,11 @@ const CSS = `
 .sig td{padding:4px 3px;border-bottom:1px solid #2a2a3e;font-size:12px}
 .sig tr.sl td{color:#da3633}
 .sig tr.dead{opacity:.4}
+.sig.greyed{opacity:.55}
+.sig .fresh{padding:6px;border-radius:6px;font-size:11px;margin:8px 0;border:1px solid}
+.sig .fresh.stale{background:rgba(210,153,34,.12);border-color:#d29922;color:#d29922}
+.sig .fresh.bad{background:rgba(218,54,51,.12);border-color:#da3633;color:#ff7b72}
+.sig .livepx{color:#8b949e;font-size:11px;margin-top:4px}
 .sig .kv{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
 .sig .kv label{display:block;color:#8b949e;font-size:10px;text-transform:uppercase}
 .sig .kv b{font-size:13px}
@@ -101,6 +106,31 @@ function signalTime(s) {
     : "";
 }
 
+function fmtIST(value) {
+  if (!value) return "—";
+  const d = new Date(typeof value === "number" ? value * 1000 : value);
+  return isNaN(d) ? String(value) : d.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short"}) + " IST";
+}
+function freshnessBanner(s) {
+  const st = s.freshness_state;
+  if (!st || st === "FRESH_SIGNAL" || st === "FRESH_NO_TRADE") return "";
+  const age = s.data_age_sec != null ? ` · data ${Math.round(s.data_age_sec / 60)}m old` : "";
+  const err = s.refresh_error ? ` · refresh failed: ${s.refresh_error}` : s.refreshing ? " · refreshing…" : "";
+  const label = st === "DATA_UNAVAILABLE" ? "🔴 DATA UNAVAILABLE — not a NO TRADE decision"
+    : st === "EXPIRED" ? "EXPIRED SETUP — levels are historical only"
+    : "🟠 STALE — not actionable";
+  return `<div class="fresh ${st === "STALE" ? "stale" : "bad"}">${label}${age} · data as of ${fmtIST(s.data_asof || s.signal_generated_at)}${err}</div>`;
+}
+function livePxLine(s) {
+  return s.live_price != null
+    ? `<div class="livepx">Live price ${px(s.live_price)} · ${fmtIST(s.live_price_at)} · ${s.live_price_source || "coindcx"}</div>` : "";
+}
+function setupAgeMin(s) {
+  const t = s.setup_confirmed_ts ? new Date(s.setup_confirmed_ts).getTime() : NaN;
+  return isNaN(t) ? (s.setup_age_min ?? "—") : Math.round((Date.now() - t) / 60000);
+}
+
 /* A NO_TRADE renders its reason and all available gate state. */
 function nearestPoiLine(s) {
   const n = s.nearest_poi || s.watchlist;
@@ -117,7 +147,9 @@ function renderFlat(s) {
     ? ((bias === "BULLISH" ? "BUY" : bias === "BEARISH" ? "SELL" : "ENTRY") + " CANCELLED")
     : s.action === "WATCHING" ? "WATCHING"
     : s.action === "ENTRY_READY" ? "ENTRY READY"
-    : s.action === "NO_DATA" ? "NO DATA"
+    : s.freshness_state === "DATA_UNAVAILABLE" || s.action === "NO_DATA" ? "DATA UNAVAILABLE"
+    : s.freshness_state === "EXPIRED" ? "EXPIRED SETUP"
+    : s.freshness_state === "STALE" ? "STALE — NO TRADE (not fresh)"
     : "NO TRADE";
   const statusClass = cancelled ? "flat"
     : s.action === "WATCHING" ? "watching"
@@ -128,9 +160,12 @@ function renderFlat(s) {
     : s.setup_state === "SETUP_EXPIRED" ? "expired"
     : s.setup_state === "SETUP_MITIGATED" ? "mitigated"
     : "none";
-  return `<div class="sig">
+  const greyed = ["STALE","EXPIRED","DATA_UNAVAILABLE"].includes(s.freshness_state);
+  return `<div class="sig ${greyed ? "greyed" : ""}" data-freshness="${s.freshness_state || ""}">
     <span class="act ${statusClass}">${status}</span>
+    ${freshnessBanner(s)}
     <div class="px">${px(s.price)}</div>
+    ${livePxLine(s)}
     <div class="chips">
       ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
       ${chip("15M", setupLabel, !!s.setup_15m)}
@@ -170,7 +205,11 @@ function renderSetup(s) {
     : s.action === "PAPER_SELL" ? "PAPER SELL" : "WATCHING";
   const waiting = s.blocker === "AWAITING_RETEST" ||
     s.setup_state === "WAITING_FOR_RETEST";
-  const status = s.paper_actionable ? `${watchState} — paper only, not live`
+  const freshSignal = s.paper_actionable && s.freshness_state === "FRESH_SIGNAL";
+  const status = s.freshness_state === "DATA_UNAVAILABLE" ? "DATA UNAVAILABLE — not actionable"
+    : s.freshness_state === "EXPIRED" ? "EXPIRED SETUP — not actionable"
+    : s.freshness_state === "STALE" ? "STALE SETUP — not actionable"
+    : freshSignal ? `${watchState} — paper only, not live`
     : waiting ? "SETUP WAITING RETEST — not actionable"
     : blocked ? "SETUP BLOCKED"
     : `${side} SETUP (${watchState} — not actionable)`;
@@ -185,9 +224,12 @@ function renderSetup(s) {
       <td>${reachable ? `${tp.r_multiple || "—"}R` : (tp.note || "unreachable")}</td></tr>`;
   }).join("");
 
-  return `<div class="sig">
+  const greyed = ["STALE","EXPIRED","DATA_UNAVAILABLE"].includes(s.freshness_state);
+  return `<div class="sig ${greyed ? "greyed" : ""}" data-freshness="${s.freshness_state || ""}">
     <span class="act setup ${dir}">${status}</span>
+    ${freshnessBanner(s)}
     <div class="px">${px(s.price)}</div>
+    ${livePxLine(s)}
     <div class="chips">
       ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
       ${chip("15M", poi, !!s.setup_15m)}
@@ -200,8 +242,8 @@ function renderSetup(s) {
     </table>
     <div class="why">${s.reason || "Valid 15M setup; waiting for the planned entry."}</div>
     ${nearestPoiLine(s)}
-    <div class="why">Score ${s.context_score ?? "—"} · tier ${s.poi_tier ?? "—"} · ${(s.reasons || []).join(" · ") || poi}${(s.missing || []).length ? " · missing: " + s.missing.join(", ") : ""} · age ${s.setup_age_min ?? "—"}m · expires ${s.expires_at || s.setup_expires_ts || "—"} · invalidation ${s.invalidation ?? stop ?? "—"} · zone ${s.entry_zone ? s.entry_zone.join("–") : (s.zone ? s.zone.bottom + "–" + s.zone.top : "—")}</div>
-    ${s.paper_actionable ? `<div class="why">${s.manual_verify || "Scanner only — cross-verify on CoinDCX before any manual trade; no orders placed."}</div>` : ""}
+    <div class="why">Score ${s.context_score ?? "—"} · tier ${s.poi_tier ?? "—"} · ${(s.reasons || []).join(" · ") || poi}${(s.missing || []).length ? " · missing: " + s.missing.join(", ") : ""} · age ${setupAgeMin(s)}m · expires ${fmtIST(s.expires_at || s.setup_expires_ts)} · invalidation ${s.invalidation ?? stop ?? "—"} · zone ${s.entry_zone ? s.entry_zone.join("–") : (s.zone ? s.zone.bottom + "–" + s.zone.top : "—")}</div>
+    ${freshSignal ? `<div class="why">${s.manual_verify || "Scanner only — cross-verify on CoinDCX before any manual trade; no orders placed."}</div>` : ""}
     <div class="src">${s.blocker || s.order_status || "PENDING_LIMIT"} · no price chasing · ${s.source || ""} · ⏱️ ${signalTime(s)}</div>
   </div>`;
 }
@@ -211,9 +253,12 @@ function renderTicket(s) {
   const warn = s.tradeable ? "" :
     `<div class="warn">Fee is ${(s.cost_in_r * 100).toFixed(0)}% of the stop distance — above the ${s.max_cost_pct ?? '?'}% limit. Flagged not tradeable.</div>`;
 
-  return `<div class="sig">
-    <span class="act ${dir}">${s.action}</span>
+  const greyed = ["STALE","EXPIRED","DATA_UNAVAILABLE"].includes(s.freshness_state);
+  return `<div class="sig ${greyed ? "greyed" : ""}" data-freshness="${s.freshness_state || ""}">
+    <span class="act ${dir}">${greyed ? s.freshness_state + " — not actionable" : s.action}</span>
+    ${freshnessBanner(s)}
     <div class="px">${px(s.price)}</div>
+    ${livePxLine(s)}
     <div class="chips">
       ${chip("1H", s.htf_bias_1h, true)}
       ${chip("15M", s.zone && s.zone.has_fvg ? "OB+FVG" : "OB", true)}
@@ -266,9 +311,15 @@ async function loadLivePrices() {
     livePricesAppliedSeq = seq;
     Object.entries(d.prices || {}).forEach(([sym, info]) => {
       const card = document.getElementById(sym.toLowerCase() + "-content");
+      const sig = card ? card.querySelector(".sig") : null;
       const el = card ? card.querySelector(".px") : null;
-      if (el && info.live_price != null && info.age_sec < 10) {
+      const fresh = !sig || ["FRESH_SIGNAL","FRESH_NO_TRADE",""].includes(sig.dataset.freshness || "");
+      if (el && fresh && info.live_price != null && info.age_sec < 10) {
         el.textContent = px(info.live_price);
+      }
+      const lp = card ? card.querySelector(".livepx") : null;
+      if (lp && info.live_price != null) {
+        lp.textContent = `Live price ${px(info.live_price)} · ${new Date().toLocaleTimeString("en-IN", {timeZone:"Asia/Kolkata"})} IST · ${info.source || "coindcx"}`;
       }
     });
   } catch (e) {
@@ -332,11 +383,18 @@ async function loadSignals() {
 
         const n = d.paper_actionable ?? d.actionable ?? 0;
         const profileNote = d.profile_label ? ` · ${d.profile_label}` : "";
-        const setupCount = (d.results || []).filter(s => s.setup_15m).length;
-        const staleNote = d.stale_results
-          ? ` · ${d.stale_results} refreshing` : "";
-        setStatus(`🟢 Live · ${n} paper signals · ${setupCount} 15M setups${staleNote}${profileNote} · ${new Date().toLocaleTimeString("en-IN")}`,
-          n > 0 || setupCount > 0 ? "#2ea043" : "#8b949e");
+        const results = d.results || [];
+        const setupCount = results.filter(s => s.setup_15m && s.freshness_state === "FRESH_SIGNAL" || s.setup_15m && s.freshness_state === "FRESH_NO_TRADE").length;
+        const freshCount = d.fresh_count ?? (results.length - (d.stale_results || 0)) ?? results.filter(s => ["FRESH_SIGNAL","FRESH_NO_TRADE"].includes(s.freshness_state)).length;
+        const allFresh = results.length > 0 && freshCount === results.length;
+        const head = allFresh ? "🟢 Live"
+          : (d.unavailable_count > 0 ? "🔴 Data unavailable" : "🟠 Stale");
+        const counts = ` · ${freshCount}/${results.length} fresh${d.stale_count ? ` · ${d.stale_count} stale` : ""}${d.expired_count ? ` · ${d.expired_count} expired` : ""}${d.unavailable_count ? ` · ${d.unavailable_count} unavailable` : ""}`;
+        setStatus(`${head} · ${n} paper signals · ${setupCount} 15M setups${counts}${profileNote} · data as of ${fmtIST(d.data_asof_oldest || d.served_at)}`,
+          allFresh ? "#2ea043" : (d.unavailable_count > 0 ? "#da3633" : "#d29922"));
+        if (!allFresh && !(d.unavailable_count === results.length)) {
+          setTimeout(loadSignals, 7000);  // fast repoll while stale
+        }
         signalsLoadedOnce = true;
         /* Viability (/api/report/ETH?bars=2000) is a 3-arm diagnostic backtest. It used to
          * fire on page load in parallel with the first signals scan and
