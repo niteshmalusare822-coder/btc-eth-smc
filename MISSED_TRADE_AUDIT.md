@@ -6,23 +6,23 @@
 
 ```text
 A) Unique setups by final outcome (what actually happened to each setup)
-      45  NO_REACHABLE_TARGETS
+      47  NO_REACHABLE_TARGETS
       19  ALERT
        1  COST_GATE
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
     2085  SETUP_EXPIRED
     1227  SETUP_MITIGATED
-    1055  WEAK_5M_CONFIRMATION
-     287  NO_REACHABLE_TARGETS
+    1062  WEAK_5M_CONFIRMATION
+     292  NO_REACHABLE_TARGETS
      130  ALERT
-     105  LOW_CONTEXT_SCORE
+      93  LOW_CONTEXT_SCORE
        6  COST_GATE
        1  EXPIRED
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   NO_REACHABLE_TARGETS  (45)
+   NO_REACHABLE_TARGETS  (47)
       file : risk.py
       where: _rupee_targets() (about line 331), TP_R_LADDER (about line 56); structure_limit is passed from live_signal.py (~143) and backtest.py (~311)
       find : grep -n "TP_R_LADDER\|structure_limit\|def _rupee_targets" risk.py services/live_signal.py backtest.py
@@ -84,11 +84,11 @@ AVAX
   1H Bias            ✅
   15M Setup          ✅
   Setup Alive        ✅
-  Target Reachable   ✅
-  Entry Valid        ✅
-  Cost Gate          ✅
-  Root cause: LOW_CONTEXT_SCORE
-  (last bar of window 2026-12-27 18:25:00, 2 setups seen)
+  Target Reachable   ❌
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-12-27 18:25:00, 3 setups seen)
 
 LINK
   1H Bias            ✅
@@ -115,11 +115,12 @@ ADA
   1H Bias            ✅
   15M Setup          ✅
   Setup Alive        ✅
-  Target Reachable   ✅
-  Entry Valid        ✅
-  Cost Gate          ✅
-  Root cause: LOW_CONTEXT_SCORE
-  (last bar of window 2026-12-27 18:25:00, 3 setups seen)
+  5M Quality         ❌
+  Target Reachable   -
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: WEAK_5M_CONFIRMATION
+  (last bar of window 2026-12-27 18:25:00, 4 setups seen)
 
 DEXE
   1H Bias            ✅
