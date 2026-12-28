@@ -22,7 +22,37 @@ def test_frontend_and_sort():
     js = (ROOT / "script.js").read_text()
     app = (ROOT / "app.py").read_text()
     html = (ROOT / "index.html").read_text()
-    assert "script.js?v=25" in html
+    assert "script.js?v=26" in html
     assert "quality_label" in js and "bias viruddha" in js and "zone jawal" in js
     assert "zone-near" in js and "setHtmlIfChanged(el" in js
     assert 'w.get("quality_score")' in app
+
+def test_pepe_like_tp_unreachable_never_best():
+    # PEPE-like: high score, aligned, tier 1, zone near — but every TP
+    # unreachable. Score unchanged, label capped at WATCH + warning.
+    q = LS._entry_quality("SELL", "BEARISH", 4.0, 1, 0.2, 0.1,
+                          ["retest", "WEAK_5M_CONFIRMATION"],
+                          tp1_reachable=False, minutes_to_expiry=18)
+    assert q["quality_score"] >= 6
+    assert q["quality_label"] == "WATCH" and q["tp_warning"]
+    assert q["quality_cap_reasons"]
+
+def test_retest_and_5m_both_missing_caps_best():
+    q = LS._entry_quality("BUY", "BULLISH", 4.0, 1, 0.2, 0.1,
+                          ["retest", "WEAK_5M_CONFIRMATION"],
+                          tp1_reachable=True, minutes_to_expiry=120)
+    assert q["quality_label"] == "WATCH" and not q["tp_warning"]
+
+def test_expiry_under_30m_caps_best():
+    q = LS._entry_quality("BUY", "BULLISH", 4.0, 1, 0.2, 0.1, [],
+                          tp1_reachable=True, minutes_to_expiry=29)
+    assert q["quality_label"] == "WATCH"
+    q2 = LS._entry_quality("BUY", "BULLISH", 4.0, 1, 0.2, 0.1, [],
+                           tp1_reachable=True, minutes_to_expiry=30)
+    assert q2["quality_label"] == "BEST"
+
+def test_tp_warning_frontend_and_ranking():
+    js = (ROOT / "script.js").read_text()
+    app = (ROOT / "app.py").read_text()
+    assert "TP reachable nahi" in js and "tp_warning" in js
+    assert "_label_rank" in app

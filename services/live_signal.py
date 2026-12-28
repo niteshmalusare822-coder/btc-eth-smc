@@ -206,7 +206,8 @@ def _display_fields(setup, bias=None, blocker=None):
 
 
 def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
-                   distance_pct, missing):
+                   distance_pct, missing, tp1_reachable=True,
+                   minutes_to_expiry=None):
     """Display-only entry quality ranking (no gate/strategy change).
 
     Scores how clean a candidate entry looks so the best pending-limit
@@ -248,9 +249,24 @@ def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
     if "retest" not in missing:
         score += 1; notes.append("retest aahe")
     label = "BEST" if score >= 6 else "WATCH" if score >= 3 else "WEAK"
+    # BEST caps (display honesty only; score/gates/levels unchanged):
+    # a candidate whose TP1 cannot be reached, that has neither a
+    # retest nor 5M confirmation, or that expires in under 30 minutes
+    # must never be presented as the best pending-limit entry.
+    cap_reasons = []
+    if not tp1_reachable:
+        cap_reasons.append("TP1 reachable nahi")
+    if "retest" in missing and any("WEAK_5M" in str(m) for m in missing):
+        cap_reasons.append("retest + 5M confirmation donhi missing")
+    if minutes_to_expiry is not None and minutes_to_expiry < 30:
+        cap_reasons.append("expiry 30 min peksha kami")
+    if cap_reasons and label == "BEST":
+        label = "WATCH"
     return {"quality_score": score, "quality_label": label,
             "bias_aligned": aligned, "bias_warning": against,
             "zone_near": bool(distance_pct is not None and distance_pct <= 0.2),
+            "tp_warning": not tp1_reachable,
+            "quality_cap_reasons": cap_reasons,
             "quality_notes": notes}
 
 
@@ -287,9 +303,15 @@ def _watch_candidate(symbol, setup, bias, blocker, price, df5, df15, ctx, ts, pa
     disp = _display_fields(setup, bias, blocker)
     distance_pct = round(abs(entry - float(price)) / float(price) * 100, 3) if price else None
     cost_in_r = float(sizing.cost_in_r) if getattr(sizing, "cost_in_r", None) else None
+    tp1 = tps[0] if tps else None
+    tp1_reachable = bool(tp1 and tp1.get("reachable"))
+    minutes_to_expiry = ((expires - now).total_seconds() / 60
+                         if expires else None)
     quality = _entry_quality(direction, bias, getattr(setup, "context_score", None),
                              getattr(setup, "poi_tier", None), cost_in_r,
-                             distance_pct, disp["missing"])
+                             distance_pct, disp["missing"],
+                             tp1_reachable=tp1_reachable,
+                             minutes_to_expiry=minutes_to_expiry)
     return {
         "symbol": symbol, "direction": direction, "side": side,
         "entry": entry, "entry_zone": [float(setup.zone_bottom), float(setup.zone_top)],

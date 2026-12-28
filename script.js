@@ -442,6 +442,7 @@ function renderEarlyWatch(d) {
       <b>${w.symbol}/USDT${w.symbol === "XAU" ? " · GOLD" : ""}</b> · score ${w.context_score ?? "—"} · tier ${w.poi_tier ?? "—"}
       ${w.paper_actionable ? "· PAPER signal" : "· confirmation pending"}
       ${w.bias_warning ? `<span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}
+      ${w.tp_warning ? `<span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}
       ${w.zone_near ? `<span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}
       <br>Entry ${px(w.entry)} (zone ${w.entry_zone ? w.entry_zone.map(px).join("–") : "—"})
       · SL ${px(w.sl)} · TP1 ${tp(w.tp1)} · TP2 ${tp(w.tp2)} · TP3 ${tp(w.tp3)}
