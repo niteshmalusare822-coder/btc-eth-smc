@@ -43,6 +43,7 @@ PAIR_MAP = {
     "BCH": "B-BCH_USDT",
     "DOT": "B-DOT_USDT",
     "1000PEPE": "B-1000PEPE_USDT",
+    "XAU": "B-XAU_USDT",  # GOLD perpetual
 }
 
 # Preferred CCXT symbols.
@@ -66,6 +67,7 @@ CCXT_MAP = {
     "BCH": "B-BCH_USDT",
     "DOT": "B-DOT_USDT",
     "1000PEPE": "B-1000PEPE_USDT",
+    "XAU": "B-XAU_USDT",
 }
 
 FAILOVER = [
