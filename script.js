@@ -80,6 +80,9 @@ const CSS = `
 .ew .sub{color:#8b949e;font-size:11px;margin-bottom:8px}
 .ew-card{border-top:1px solid #2a2a3e;padding:8px 0;font-size:12px;line-height:1.55}
 .ew-card b.dir-buy{color:#3fb950}.ew-card b.dir-sell{color:#ff7b72}
+.ew-card.zone-near{background:rgba(46,160,67,.12);border-left:3px solid #2ea043;padding-left:8px}
+.q-best{color:#3fb950;font-weight:700}.q-watch{color:#d29922;font-weight:700}.q-weak{color:#8b949e;font-weight:700}
+.bias-warn{color:#ff7b72;font-weight:700}.zone-near-tag{color:#3fb950;font-weight:700}
 .lbl{color:#8b949e;font-size:10px;text-transform:uppercase;margin:12px 0 4px}
 `;
 
@@ -433,13 +436,16 @@ function renderEarlyWatch(d) {
   const list = (d && d.watch_candidates) || [];
   const tp = t => t && t.price != null ? px(t.price) + (t.r_multiple != null ? ` (${Number(t.r_multiple).toFixed(2)}R)` : "") : "—";
   const cards = list.map(w => `
-    <div class="ew-card">
+    <div class="ew-card${w.zone_near ? " zone-near" : ""}">
+      <span class="q-${(w.quality_label || "WATCH").toLowerCase()}">${w.quality_label || "WATCH"}${w.quality_score != null ? " (" + w.quality_score + ")" : ""}</span>
       <b class="dir-${w.direction === "BUY" ? "buy" : "sell"}">WATCH ${w.direction}</b>
       <b>${w.symbol}/USDT</b> · score ${w.context_score ?? "—"} · tier ${w.poi_tier ?? "—"}
       ${w.paper_actionable ? "· PAPER signal" : "· confirmation pending"}
+      ${w.bias_warning ? `<span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}
+      ${w.zone_near ? `<span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}
       <br>Entry ${px(w.entry)} (zone ${w.entry_zone ? w.entry_zone.map(px).join("–") : "—"})
       · SL ${px(w.sl)} · TP1 ${tp(w.tp1)} · TP2 ${tp(w.tp2)} · TP3 ${tp(w.tp3)}
-      <br>Distance ${w.distance_pct ?? "—"}% · expires ${fmtIST(w.expires_at)} · source ${w.source || "coindcx"}
+      <br>Distance ${w.distance_pct ?? "—"}%${w.cost_in_r != null ? " · cost " + Number(w.cost_in_r).toFixed(2) + "R" : ""} · expires ${fmtIST(w.expires_at)} · source ${w.source || "coindcx"}
       <br><span class="why">${(w.reasons || []).join(" · ")}${(w.missing || []).length ? " · missing: " + w.missing.join(", ") : ""}</span>
     </div>`).join("");
   setHtmlIfChanged(el, `<div class="ew"><h3>👀 EARLY WATCH — pending limit sathi</h3>
