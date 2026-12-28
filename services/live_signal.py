@@ -205,6 +205,55 @@ def _display_fields(setup, bias=None, blocker=None):
             "expires_at": expires.isoformat() if expires else None}
 
 
+def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
+                   distance_pct, missing):
+    """Display-only entry quality ranking (no gate/strategy change).
+
+    Scores how clean a candidate entry looks so the best pending-limit
+    candidate is obvious among many WATCH rows. It never blocks or
+    enables a signal; BEST/WATCH/WEAK is information only.
+    """
+    missing = missing or []
+    aligned = (direction == "BUY" and bias == "BULLISH") or \
+              (direction == "SELL" and bias == "BEARISH")
+    against = (direction == "BUY" and bias == "BEARISH") or \
+              (direction == "SELL" and bias == "BULLISH")
+    score = 0
+    notes = []
+    if aligned:
+        score += 2; notes.append("bias sobat")
+    elif against:
+        score -= 2; notes.append("bias viruddha")
+    cs = context_score or 0
+    if cs >= 3:
+        score += 2; notes.append("score 3+")
+    elif cs >= 2:
+        score += 1
+    if poi_tier == 1:
+        score += 2; notes.append("tier 1")
+    elif poi_tier == 2:
+        score += 1
+    if cost_in_r is not None:
+        if cost_in_r <= 0.3:
+            score += 1; notes.append("cost kami")
+        elif cost_in_r > 0.5:
+            score -= 1; notes.append("cost jast")
+    if distance_pct is not None:
+        if distance_pct <= 0.5:
+            score += 1; notes.append("zone jawal")
+        elif distance_pct > 1.0:
+            score -= 1; notes.append("entry lamb")
+    if "structure confirmation" not in missing:
+        score += 1; notes.append("structure aahe")
+    if "retest" not in missing:
+        score += 1; notes.append("retest aahe")
+    label = "BEST" if score >= 6 else "WATCH" if score >= 3 else "WEAK"
+    return {"quality_score": score, "quality_label": label,
+            "bias_aligned": aligned, "bias_warning": against,
+            "zone_near": bool(distance_pct is not None and distance_pct <= 0.2),
+            "quality_notes": notes}
+
+
 def _watch_candidate(symbol, setup, bias, blocker, price, df5, df15, ctx, ts, params, state=None):
     """Early WATCH candidate at setup confirmation (display only).
 
@@ -236,6 +285,11 @@ def _watch_candidate(symbol, setup, bias, blocker, price, df5, df15, ctx, ts, pa
         max_risk_inr=(float(risk_pct) * R.CAPITAL_INR if risk_pct else None))
     tps = list(sizing.tps or [])[:3] + [None] * (3 - len(sizing.tps or [])) if sizing.ok else [None, None, None]
     disp = _display_fields(setup, bias, blocker)
+    distance_pct = round(abs(entry - float(price)) / float(price) * 100, 3) if price else None
+    cost_in_r = float(sizing.cost_in_r) if getattr(sizing, "cost_in_r", None) else None
+    quality = _entry_quality(direction, bias, getattr(setup, "context_score", None),
+                             getattr(setup, "poi_tier", None), cost_in_r,
+                             distance_pct, disp["missing"])
     return {
         "symbol": symbol, "direction": direction, "side": side,
         "entry": entry, "entry_zone": [float(setup.zone_bottom), float(setup.zone_top)],
@@ -244,7 +298,9 @@ def _watch_candidate(symbol, setup, bias, blocker, price, df5, df15, ctx, ts, pa
         "context_score": getattr(setup, "context_score", None),
         "poi_tier": getattr(setup, "poi_tier", None),
         "poi_quality": getattr(setup, "poi_quality", None),
-        "distance_pct": round(abs(entry - float(price)) / float(price) * 100, 3) if price else None,
+        "distance_pct": distance_pct,
+        "cost_in_r": cost_in_r,
+        **quality,
         "price": float(price) if price else None,
         "expires_at": expires.isoformat() if expires else None,
         "setup_confirmed_ts": str(getattr(setup, "confirmed_ts", "")),

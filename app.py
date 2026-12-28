@@ -670,7 +670,8 @@ def signals():
             watch_candidates.append({**wc, "freshness_state": r.get("freshness_state"),
                 "paper_actionable": bool(r.get("paper_actionable")),
                 "action": r.get("action"), "source": r.get("source")})
-    watch_candidates.sort(key=lambda w: (-(w.get("context_score") or 0),
+    watch_candidates.sort(key=lambda w: (-(w.get("quality_score") or 0),
+                                         -(w.get("context_score") or 0),
                                          w.get("distance_pct") if w.get("distance_pct") is not None else 999))
     served = int(time.time())
     counts = {k: sum(1 for r in out if r.get("freshness_state") == k)
