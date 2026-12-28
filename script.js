@@ -11,12 +11,12 @@
  */
 
 const API = "https://btc-eth-smc.onrender.com";
-const SYMBOLS = ["BTC", "ETH", "SOL", "XRP", "AVAX", "LINK", "DOGE", "ADA", "DEXE", "BANK", "BNB", "SUI", "HBAR", "LTC", "BCH", "DOT", "1000PEPE"];
+const SYMBOLS = ["BTC", "ETH", "SOL", "XRP", "AVAX", "LINK", "DOGE", "ADA", "DEXE", "BANK", "BNB", "SUI", "HBAR", "LTC", "BCH", "DOT", "1000PEPE", "XAU"];
 const REFRESH_MS = 30000;
 const SENTIMENT_REFRESH_MS = 300000;
 const PRICE_REFRESH_MS = 3000;
 /* Render free tier cold-starts in ~50s+ and a cold /api/signals computes
- * 17 symbols sequentially, so the old 25s abort fired on essentially every
+ * all symbols sequentially, so the old 25s abort fired on essentially every
  * cold load and blanked every card. First attempt gets 90s; retries get
  * 45s (the server keeps computing / caches, so a retry usually lands on a
  * warm cache) with backoff between attempts. */
@@ -439,7 +439,7 @@ function renderEarlyWatch(d) {
     <div class="ew-card${w.zone_near ? " zone-near" : ""}">
       <span class="q-${(w.quality_label || "WATCH").toLowerCase()}">${w.quality_label || "WATCH"}${w.quality_score != null ? " (" + w.quality_score + ")" : ""}</span>
       <b class="dir-${w.direction === "BUY" ? "buy" : "sell"}">WATCH ${w.direction}</b>
-      <b>${w.symbol}/USDT</b> · score ${w.context_score ?? "—"} · tier ${w.poi_tier ?? "—"}
+      <b>${w.symbol}/USDT${w.symbol === "XAU" ? " · GOLD" : ""}</b> · score ${w.context_score ?? "—"} · tier ${w.poi_tier ?? "—"}
       ${w.paper_actionable ? "· PAPER signal" : "· confirmation pending"}
       ${w.bias_warning ? `<span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}
       ${w.zone_near ? `<span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}

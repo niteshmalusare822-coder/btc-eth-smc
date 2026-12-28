@@ -152,6 +152,12 @@ SYMBOL_COST_CONFIG = {
         "slippage": 0.0005,   # 0.05% Slippage
         "min_notional_inr": 500
     },
+    "XAU": {  # GOLD perpetual; CoinDCX instrument maker/taker 0.0118% incl. GST
+        "maker": 0.000118,
+        "taker": 0.000118,
+        "slippage": 0.0002,
+        "min_notional_inr": 650
+    },
     "DOGE": {
         "maker": 0.0005,
         "taker": 0.0005,
@@ -216,7 +222,7 @@ LEVERAGE_FRACTION = float(os.environ.get("LEVERAGE_FRACTION", 0.20))
 
 # CoinDCX futures maximums. VERIFY these against the venue before going live —
 # they change, and a stale number here silently caps or inflates your margin.
-MAX_LEVERAGE_BY_SYMBOL = {"BTC": 100, "ETH": 100, "DEXE": 25, "BANK": 20}
+MAX_LEVERAGE_BY_SYMBOL = {"BTC": 100, "ETH": 100, "DEXE": 25, "BANK": 20, "XAU": 5}
 DEFAULT_MAX_LEVERAGE = 20
 
 

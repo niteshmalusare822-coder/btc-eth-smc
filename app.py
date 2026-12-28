@@ -75,7 +75,7 @@ def _observe_paper(res):
 app = Flask(__name__)
 CORS(app, resources={r"/api/*": {"origins": "*"}})
 
-SYMBOLS = ["BTC", "ETH", "DEXE", "SOL", "XRP", "AVAX", "LINK", "DOGE", "ADA", "BNB", "BANK", "SUI", "HBAR", "LTC", "BCH", "DOT", "1000PEPE"]
+SYMBOLS = ["BTC", "ETH", "DEXE", "SOL", "XRP", "AVAX", "LINK", "DOGE", "ADA", "BNB", "BANK", "SUI", "HBAR", "LTC", "BCH", "DOT", "1000PEPE", "XAU"]
 SIGNAL_TTL = int(os.environ.get("SIGNAL_TTL", 120))
 # Stage 1 freshness (owner-approved): stale beyond 900s is DATA
 # UNAVAILABLE, never a fresh NO TRADE / PAPER BUY. Bar-age cap mirrors
@@ -101,7 +101,7 @@ def cached(key, ttl, fn):
     Concurrent callers for the same key share ONE computation: the first
     caller (leader) runs fn(); the rest wait on its event and then read
     the cached value. Without this, every dashboard poll that arrived
-    during a cold/expired computation started its own duplicate 17-symbol
+    during a cold/expired computation started its own duplicate multi-symbol
     scan or report backtest in the same single Render worker, and the
     pile-up starved even /api/health. Different keys still compute in
     parallel. If the leader raises, waiters loop and one becomes the new
