@@ -1,7 +1,7 @@
 # 📅 Daily SMC MTF Audit Report
 
 **Date (T-1, IST):** 2026-12-27 — trades that exited yesterday IST  
-**Generated:** 2026-12-28 18:29 IST via collect.py (GitHub Action)  
+**Generated:** 2026-12-28 20:12 IST via collect.py (GitHub Action)  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
 **Objective:** Measure the SMC_MTF rules against a matched-random null, then improve only when the improvement survives out-of-sample testing, walk-forward validation, and sensitivity checks.
@@ -21,9 +21,9 @@
 
 ## Full-Window Out-of-Sample Pooled Edge (not T-1)
 - **Total Symbols Usable:** 17
-- **Pooled Edge (INR/trade, full OOS window):** 44.8
+- **Pooled Edge (INR/trade, full OOS window):** 44.7
 - **Standard Error:** 4.1
-- **Sigma (Z-Score):** 10.95
+- **Sigma (Z-Score):** 11.03
 - **Significant at 95%:** True
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
@@ -49,9 +49,9 @@ A relative edge is not enough for production. The strategy is **not considered p
 | SOL | 2 | 100.0% | n/a | 19.5 | -51.8 | +45.2 | 39.0 | 4/4 |
 | XRP | 1 | 100.0% | n/a | 20.0 | -68.4 | +38.6 | 20.0 | 4/4 |
 | AVAX | 1 | 100.0% | n/a | 12.0 | -54.1 | +36.2 | 12.0 | 4/4 |
-| LINK | 1 | 100.0% | n/a | 16.0 | -66.6 | +52.1 | 16.0 | 4/4 |
-| DOGE | 1 | 100.0% | n/a | 19.0 | -87.2 | +45.8 | 19.0 | 4/4 |
-| ADA | 1 | 0.0% | 0.0 | -50.0 | -65.9 | +63.1 | -50.0 | 4/4 |
+| LINK | 1 | 100.0% | n/a | 16.0 | -72.2 | +55.4 | 16.0 | 4/4 |
+| DOGE | 1 | 100.0% | n/a | 19.0 | -84.9 | +42.6 | 19.0 | 4/4 |
+| ADA | 1 | 0.0% | 0.0 | -50.0 | -61.2 | +60.9 | -50.0 | 4/4 |
 | DEXE | 1 | 0.0% | 0.0 | -50.0 | -57.0 | +41.6 | -50.0 | 4/4 |
 | BNB | 2 | 50.0% | 0.46 | -13.5 | -62.7 | +28.9 | -27.0 | 4/4 |
 | HBAR | 2 | 50.0% | 0.62 | -9.5 | -60.1 | +56.4 | -19.0 | 4/4 |
