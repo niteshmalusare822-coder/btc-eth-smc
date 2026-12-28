@@ -48,6 +48,7 @@ import risk as R
 # Use the actual MTF signal engine, not the old temporary NO_TRADE stub in
 # services.signal_service (that file is the historical data collector CLI).
 from services.live_signal import build_signal
+from services.live_delta import DELTA, delta_alignment
 from services.paper_risk import PaperRiskManager
 from services.report_service import (
     build_report,
@@ -418,6 +419,13 @@ def _live_ws_worker():
             return
 
         now = time.time()
+        # Live delta (observation only): m=0 market buy +q, m=1 market
+        # sell -q. Fail-safe: bad/missing fields never block price.
+        try:
+            DELTA.record(sym, trade.get("q") or trade.get("quantity"),
+                         trade.get("m", trade.get("is_maker")), ts=now)
+        except Exception:
+            pass
 
         with LIVE_WS_LOCK:
             # LIVE PRICE
@@ -446,15 +454,20 @@ def _live_ws_worker():
                 del bars[:-20]
 
     print(">>> LIVE_WS worker thread starting", flush=True)
+    backoff = 5
     while True:
         try:
             print(">>> LIVE_WS attempting connection...", flush=True)
             sio.connect("wss://stream.coindcx.com", transports=["websocket"])
+            backoff = 5
             sio.wait()
         except Exception as e:
             LIVE_WS_LAST_ERROR = repr(e)
             print(f">>> LIVE_WS ERROR: {e!r}", flush=True)
-            time.sleep(5)
+        # reconnect with capped exponential backoff; signals never
+        # depend on this thread (delta/price degrade to unavailable)
+        time.sleep(backoff)
+        backoff = min(backoff * 2, 60)
 
 
 def start_live_ws_once():
@@ -511,6 +524,34 @@ def _with_live_price(res, symbol):
         res["live_price"] = entry["price"]
         res["live_price_at"] = int(entry["updated_at"])
         res["live_price_source"] = "coindcx_ws"
+    # Live delta context (unvalidated observation, never a gate).
+    # Attached at serve time because it changes faster than the
+    # cached signal; cached objects are never mutated.
+    try:
+        snap = DELTA.snapshot(symbol)
+    except Exception:
+        snap = {"available": False, "label": "delta unavailable",
+                "unvalidated": True}
+    res["delta"] = snap
+    wc = res.get("watch_candidate")
+    if isinstance(wc, dict):
+        wc = dict(wc)
+        adj = delta_alignment(wc.get("direction"), snap)
+        base = wc.get("quality_score") or 0
+        wc["base_quality_score"] = base
+        wc["delta"] = snap
+        wc["delta_alignment"] = adj
+        if adj:
+            score = base + adj
+            wc["quality_score"] = score
+            label = "BEST" if score >= 6 else "WATCH" if score >= 3 else "WEAK"
+            if wc.get("quality_cap_reasons") and label == "BEST":
+                label = "WATCH"
+            wc["quality_label"] = label
+            wc["quality_notes"] = list(wc.get("quality_notes") or []) + [
+                "delta sobat (unvalidated)" if adj > 0
+                else "delta viruddha (unvalidated)"]
+        res["watch_candidate"] = wc
     return res
 
 
@@ -566,6 +607,7 @@ def config():
 
 @app.route("/api/live-status")
 def live_status():
+    start_live_ws_once()
     now = time.time()
     with LIVE_WS_LOCK:
         ages = {s: round(now - v["updated_at"], 1)
@@ -574,6 +616,8 @@ def live_status():
                     "connected": LIVE_WS_CONNECTED,
                     "symbols_with_price": len(ages),
                     "age_sec": ages,
+                    "delta_available": [s for s in SYMBOLS
+                                        if DELTA.snapshot(s).get("available")],
                     "last_error": LIVE_WS_LAST_ERROR})
 
 
@@ -627,6 +671,7 @@ def signal_one(symbol):
     if symbol not in SYMBOLS:
         return jsonify({"error": f"symbol must be one of {SYMBOLS}"}), 400
     try:
+        start_live_ws_once()
         start_proactive_refresh_once()
         profile = mtf.profile_name(request.args.get("profile"))
         res, info = cached_swr(("sig", symbol, profile), SIGNAL_TTL,
@@ -645,6 +690,7 @@ def signal_one(symbol):
 
 @app.route("/api/signals")
 def signals():
+    start_live_ws_once()
     start_proactive_refresh_once()
     profile = mtf.profile_name(request.args.get("profile"))
     out = []

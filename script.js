@@ -220,6 +220,12 @@ function livePxLine(s) {
     ? `<div class="livepx">Live price ${px(s.live_price)} · ${fmtIST(s.live_price_at)} · ${s.live_price_source || "coindcx"}</div>`
     : `<div class="livepx"></div>`;
 }
+function deltaLine(s) {
+  const d = s && s.delta;
+  if (!d || !d.available) return `<div class="why delta">Delta: unavailable (unvalidated observation)</div>`;
+  const sign = d.delta_5m > 0 ? "+" : "";
+  return `<div class="why delta">Delta 5m ${sign}${d.delta_5m} · ${d.strength} · ${d.trend} · cumulative ${d.cumulative_delta} (unvalidated)</div>`;
+}
 function setupAgeMin(s) {
   const t = s.setup_confirmed_ts ? new Date(s.setup_confirmed_ts).getTime() : NaN;
   return isNaN(t) ? (s.setup_age_min ?? "—") : Math.round((Date.now() - t) / 60000);
@@ -260,6 +266,7 @@ function renderFlat(s) {
     ${freshnessBanner(s)}
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
+    ${deltaLine(s)}
     <div class="chips">
       ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
       ${chip("15M", setupLabel, !!s.setup_15m)}
@@ -324,6 +331,7 @@ function renderSetup(s) {
     ${freshnessBanner(s)}
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
+    ${deltaLine(s)}
     <div class="chips">
       ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
       ${chip("15M", poi, !!s.setup_15m)}
@@ -353,6 +361,7 @@ function renderTicket(s) {
     ${freshnessBanner(s)}
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
+    ${deltaLine(s)}
     <div class="chips">
       ${chip("1H", s.htf_bias_1h, true)}
       ${chip("15M", s.zone && s.zone.has_fvg ? "OB+FVG" : "OB", true)}
@@ -446,6 +455,7 @@ function renderEarlyWatch(d) {
       ${w.zone_near ? `<span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}
       <br>Entry ${px(w.entry)} (zone ${w.entry_zone ? w.entry_zone.map(px).join("–") : "—"})
       · SL ${px(w.sl)} · TP1 ${tp(w.tp1)} · TP2 ${tp(w.tp2)} · TP3 ${tp(w.tp3)}
+      <br>${deltaLine(w).replace(/<\/?div[^>]*>/g, "")}${w.delta_alignment ? " · delta " + (w.delta_alignment > 0 ? "sobat +1" : "viruddha −1") : ""}
       <br>Distance ${w.distance_pct ?? "—"}%${w.cost_in_r != null ? " · cost " + Number(w.cost_in_r).toFixed(2) + "R" : ""} · expires ${fmtIST(w.expires_at)} · source ${w.source || "coindcx"}
       <br><span class="why">${(w.reasons || []).join(" · ")}${(w.missing || []).length ? " · missing: " + w.missing.join(", ") : ""}</span>
     </div>`).join("");

@@ -12,7 +12,7 @@ def test_xau_is_18th_symbol_everywhere():
     js = (ROOT / "script.js").read_text()
     html = (ROOT / "index.html").read_text()
     assert '"XAU"' in js and 'id="xau-content"' in html
-    assert "XAU/USDT · GOLD" in html and "script.js?v=26" in html
+    assert "XAU/USDT · GOLD" in html and "script.js?v=27" in html
     # audit generators default to PAIR_MAP, so XAU is included there too
     assert "list(D.PAIR_MAP)" in (ROOT / "audit_missed.py").read_text()
     assert "list(D.PAIR_MAP)" in (ROOT / "collect.py").read_text()
