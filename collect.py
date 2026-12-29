@@ -28,6 +28,21 @@ AUDIT_PROFILE = "paper_measurable"
 MATCHED = "MATCHED_RANDOM_vs_SMC_MTF"
 
 
+def resolve_symbols(requested=None):
+    """Audit always covers every PAIR_MAP symbol (incl. XAU gold).
+
+    The GitHub workflow passes an explicit --symbols list that predates
+    XAU; unioning with PAIR_MAP keeps reports at 18 symbols even if
+    that list is stale. Requested order is preserved, missing
+    PAIR_MAP symbols are appended.
+    """
+    syms = [s.strip().upper() for s in (requested or []) if s and s.strip()]
+    for s in D.PAIR_MAP:
+        if s not in syms:
+            syms.append(s)
+    return syms
+
+
 def discover_pairs(limit=60):
     import requests
     urls = ["https://api.coindcx.com/exchange/v1/derivatives/futures/data/active_instruments",
@@ -214,7 +229,7 @@ def update_markdown_report(pool, rows):
 **Date (T-1, IST):** {report_date} — trades that exited yesterday IST  
 **Generated:** {generated_ist} via collect.py (GitHub Action)  
 **Strategy profile:** `{AUDIT_PROFILE}` — {M.PROFILE_LABEL}  
-**Data source:** {", ".join(sources) if sources else "unknown"} (research loader label; venue per load is not independently verified)  
+**Symbols audited:** {len(rows)} of {len(D.PAIR_MAP)}  \n**Data source:** {", ".join(sources) if sources else "unknown"} (research loader label; venue per load is not independently verified)  
 **Objective:** Measure the SMC_MTF rules against a matched-random null, then improve only when the improvement survives out-of-sample testing, walk-forward validation, and sensitivity checks.
 
 ## Canonical Strategy / Execution Contract (from profile_params)
@@ -297,9 +312,9 @@ def main():
         syms = [s.strip().upper() for s in open(a.from_file)
                 if s.strip() and not s.startswith("#")]
     elif a.symbols:
-        syms = [s.strip().upper() for s in a.symbols.split(",") if s.strip()]
+        syms = resolve_symbols(a.symbols.split(","))
     else:
-        syms = list(D.PAIR_MAP)
+        syms = resolve_symbols()
 
     if not syms:
         print("no symbols resolved; nothing to collect. "

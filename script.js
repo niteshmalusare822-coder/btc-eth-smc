@@ -521,6 +521,8 @@ async function loadSignals() {
 
         renderEarlyWatch(d);
         const n = d.paper_actionable ?? d.actionable ?? 0;
+        const nNow = d.paper_actionable_now ?? n;
+        const nOther = d.paper_actionable_other ?? 0;
         const profileNote = d.profile_label ? ` · ${d.profile_label}` : "";
         const results = d.results || [];
         const setupCount = results.filter(s => s.setup_15m && s.freshness_state === "FRESH_SIGNAL" || s.setup_15m && s.freshness_state === "FRESH_NO_TRADE").length;
@@ -529,7 +531,7 @@ async function loadSignals() {
         const head = allFresh ? "🟢 Live"
           : (d.unavailable_count > 0 ? "🔴 Data unavailable" : "🟠 Stale");
         const counts = ` · ${freshCount}/${results.length} fresh${d.stale_count ? ` · ${d.stale_count} stale` : ""}${d.expired_count ? ` · ${d.expired_count} expired` : ""}${d.unavailable_count ? ` · ${d.unavailable_count} unavailable` : ""}`;
-        setStatus(`${head} · ${n} paper signals · ${setupCount} 15M setups${counts}${profileNote} · data as of ${fmtIST(d.data_asof_oldest || d.served_at)}`,
+        setStatus(`${head} · ${nNow} paper signals ata · ${nOther} expiring/lamb/weak · ${setupCount} 15M setups${counts}${profileNote} · data as of ${fmtIST(d.data_asof_oldest || d.served_at)}`,
           allFresh ? "#2ea043" : (d.unavailable_count > 0 ? "#da3633" : "#d29922"));
         if (!allFresh && !(d.unavailable_count === results.length)) {
           setTimeout(loadSignals, 7000);  // fast repoll while stale
