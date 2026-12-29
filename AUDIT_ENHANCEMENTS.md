@@ -1,7 +1,7 @@
 # 📅 Daily SMC MTF Audit Report
 
-**Date (T-1, IST):** 2026-12-27 — trades that exited yesterday IST  
-**Generated:** 2026-12-28 20:12 IST via collect.py (GitHub Action)  
+**Date (T-1, IST):** 2026-12-28 — trades that exited yesterday IST  
+**Generated:** 2026-12-29 08:14 IST via collect.py (GitHub Action)  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
 **Objective:** Measure the SMC_MTF rules against a matched-random null, then improve only when the improvement survives out-of-sample testing, walk-forward validation, and sensitivity checks.
@@ -21,19 +21,19 @@
 
 ## Full-Window Out-of-Sample Pooled Edge (not T-1)
 - **Total Symbols Usable:** 17
-- **Pooled Edge (INR/trade, full OOS window):** 44.7
-- **Standard Error:** 4.1
-- **Sigma (Z-Score):** 11.03
+- **Pooled Edge (INR/trade, full OOS window):** 45.2
+- **Standard Error:** 4.2
+- **Sigma (Z-Score):** 10.72
 - **Significant at 95%:** True
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
 
-## T-1 Day Results (2026-12-27 IST only)
-- **Total Trades Pooled (T-1):** 22
-- **Pooled Net PnL (INR, T-1):** -165.0
-- **Pooled Profit Factor (T-1):** 0.63
-- **Long (T-1):** {'trades': 7, 'win_rate_pct': 42.9, 'per_trade_inr': -18.9, 'net_inr': -132.0}
-- **Short (T-1):** {'trades': 15, 'win_rate_pct': 66.7, 'per_trade_inr': -2.2, 'net_inr': -33.0}
+## T-1 Day Results (2026-12-28 IST only)
+- **Total Trades Pooled (T-1):** 13
+- **Pooled Net PnL (INR, T-1):** -45.0
+- **Pooled Profit Factor (T-1):** 0.85
+- **Long (T-1):** {'trades': 12, 'win_rate_pct': 58.3, 'per_trade_inr': 0.4, 'net_inr': 5.0}
+- **Short (T-1):** {'trades': 1, 'win_rate_pct': 0.0, 'per_trade_inr': -50.0, 'net_inr': -50.0}
 
 ## Verdict
 > NO-GO — relative edge may be positive, but pooled net P&L is not profitable after costs. Keep the strategy in research and improve/validate the rules before deployment.
@@ -44,20 +44,17 @@ A relative edge is not enough for production. The strategy is **not considered p
 ## Per-Symbol Performance Table (T-1 trades only)
 | Symbol | Trades (T-1) | Win% (T-1) | PF (T-1) | Expectancy (INR, T-1) | Random Mean (full OOS) | Edge (full OOS) | Net PnL (INR, T-1) | WF Folds (full OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| BTC | 3 | 66.7% | 1.0 | 0.0 | -55.4 | +39.2 | 0.0 | 4/4 |
-| ETH | 2 | 50.0% | 0.64 | -9.0 | -54.8 | +57.9 | -18.0 | 4/4 |
-| SOL | 2 | 100.0% | n/a | 19.5 | -51.8 | +45.2 | 39.0 | 4/4 |
-| XRP | 1 | 100.0% | n/a | 20.0 | -68.4 | +38.6 | 20.0 | 4/4 |
-| AVAX | 1 | 100.0% | n/a | 12.0 | -54.1 | +36.2 | 12.0 | 4/4 |
-| LINK | 1 | 100.0% | n/a | 16.0 | -72.2 | +55.4 | 16.0 | 4/4 |
-| DOGE | 1 | 100.0% | n/a | 19.0 | -84.9 | +42.6 | 19.0 | 4/4 |
-| ADA | 1 | 0.0% | 0.0 | -50.0 | -61.2 | +60.9 | -50.0 | 4/4 |
-| DEXE | 1 | 0.0% | 0.0 | -50.0 | -57.0 | +41.6 | -50.0 | 4/4 |
-| BNB | 2 | 50.0% | 0.46 | -13.5 | -62.7 | +28.9 | -27.0 | 4/4 |
-| HBAR | 2 | 50.0% | 0.62 | -9.5 | -60.1 | +56.4 | -19.0 | 4/4 |
-| LTC | 1 | 0.0% | 0.0 | -50.0 | -75.1 | +37.1 | -50.0 | 4/4 |
-| DOT | 3 | 66.7% | 0.86 | -2.3 | -70.4 | +56.0 | -7.0 | 4/4 |
-| 1000PEPE | 1 | 0.0% | 0.0 | -50.0 | -60.3 | +49.6 | -50.0 | 3/4 |
+| ETH | 2 | 50.0% | 1.02 | 0.5 | -48.0 | +58.8 | 1.0 | 4/4 |
+| SOL | 1 | 100.0% | n/a | 24.0 | -49.8 | +45.6 | 24.0 | 4/4 |
+| XRP | 1 | 0.0% | 0.0 | -50.0 | -73.6 | +40.8 | -50.0 | 4/4 |
+| AVAX | 1 | 0.0% | 0.0 | -50.0 | -53.6 | +38.7 | -50.0 | 4/4 |
+| LINK | 1 | 0.0% | 0.0 | -50.0 | -69.9 | +55.7 | -50.0 | 4/4 |
+| DOGE | 1 | 0.0% | 0.0 | -50.0 | -88.5 | +48.4 | -50.0 | 4/4 |
+| ADA | 2 | 100.0% | n/a | 24.5 | -62.4 | +61.0 | 49.0 | 4/4 |
+| BANK | 1 | 100.0% | n/a | 86.0 | -38.5 | +62.5 | 86.0 | 4/4 |
+| SUI | 1 | 100.0% | n/a | 27.0 | -73.6 | +46.9 | 27.0 | 4/4 |
+| BCH | 1 | 100.0% | n/a | 18.0 | -72.3 | +50.5 | 18.0 | 4/4 |
+| 1000PEPE | 1 | 0.0% | 0.0 | -50.0 | -59.8 | +49.9 | -50.0 | 3/4 |
 
 ---
 *Note: This report is dynamically updated by the automated daily GitHub Action using `collect.py`.*
