@@ -1,9 +1,9 @@
 # 📅 Daily SMC MTF Audit Report
 
 **Date (T-1, IST):** 2026-12-29 — trades that exited yesterday IST  
-**Generated:** 2026-12-30 02:58 IST via collect.py (GitHub Action)  
+**Generated:** 2026-12-30 04:04 IST via collect.py (GitHub Action)  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
-**Symbols audited:** 18 of 18  
+**Symbols audited:** 19 of 19  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
 **Objective:** Measure the SMC_MTF rules against a matched-random null, then improve only when the improvement survives out-of-sample testing, walk-forward validation, and sensitivity checks.
 
@@ -21,20 +21,20 @@
 - **Entry model:** `limit_ote` at the canonical POI edge
 
 ## Full-Window Out-of-Sample Pooled Edge (not T-1)
-- **Total Symbols Usable:** 18
-- **Pooled Edge (INR/trade, full OOS window):** 41.8
-- **Standard Error:** 3.8
-- **Sigma (Z-Score):** 11.05
+- **Total Symbols Usable:** 19
+- **Pooled Edge (INR/trade, full OOS window):** 42.0
+- **Standard Error:** 3.7
+- **Sigma (Z-Score):** 11.24
 - **Significant at 95%:** True
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
 
 ## T-1 Day Results (2026-12-29 IST only)
-- **Total Trades Pooled (T-1):** 13
-- **Pooled Net PnL (INR, T-1):** 60.0
-- **Pooled Profit Factor (T-1):** 1.3
+- **Total Trades Pooled (T-1):** 14
+- **Pooled Net PnL (INR, T-1):** 10.0
+- **Pooled Profit Factor (T-1):** 1.04
 - **Long (T-1):** {'trades': 5, 'win_rate_pct': 60.0, 'per_trade_inr': 2.2, 'net_inr': 11.0}
-- **Short (T-1):** {'trades': 8, 'win_rate_pct': 75.0, 'per_trade_inr': 6.1, 'net_inr': 49.0}
+- **Short (T-1):** {'trades': 9, 'win_rate_pct': 66.7, 'per_trade_inr': -0.1, 'net_inr': -1.0}
 
 ## Verdict
 > POSITIVE AND PROFITABLE SO FAR — pooled net P&L is positive, but walk-forward and sensitivity confirmation are still required before calling this a robust edge.
@@ -46,15 +46,16 @@ A relative edge is not enough for production. The strategy is **not considered p
 | Symbol | Trades (T-1) | Win% (T-1) | PF (T-1) | Expectancy (INR, T-1) | Random Mean (full OOS) | Edge (full OOS) | Net PnL (INR, T-1) | WF Folds (full OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | BTC | 1 | 100.0% | n/a | 16.0 | -62.0 | +40.3 | 16.0 | 4/4 |
-| SOL | 1 | 100.0% | n/a | 20.0 | -47.5 | +45.0 | 20.0 | 4/4 |
+| SOL | 1 | 100.0% | n/a | 20.0 | -46.1 | +47.3 | 20.0 | 4/4 |
 | AVAX | 2 | 50.0% | 0.42 | -14.5 | -54.2 | +36.8 | -29.0 | 4/4 |
-| ADA | 1 | 100.0% | n/a | 29.0 | -57.4 | +58.8 | 29.0 | 4/4 |
+| ADA | 1 | 100.0% | n/a | 29.0 | -53.6 | +57.6 | 29.0 | 4/4 |
 | DEXE | 1 | 0.0% | 0.0 | -50.0 | -60.8 | +35.4 | -50.0 | 4/4 |
 | BANK | 1 | 100.0% | n/a | 56.0 | -38.5 | +62.5 | 56.0 | 4/4 |
 | BNB | 1 | 100.0% | n/a | 33.0 | -59.3 | +30.6 | 33.0 | 4/4 |
 | HBAR | 1 | 0.0% | 0.0 | -50.0 | -64.4 | +57.5 | -50.0 | 4/4 |
 | LTC | 1 | 0.0% | 0.0 | -50.0 | -76.4 | +36.9 | -50.0 | 4/4 |
 | DOT | 3 | 100.0% | n/a | 28.3 | -62.5 | +63.0 | 85.0 | 4/4 |
+| SKYAI | 1 | 0.0% | 0.0 | -50.0 | -95.9 | +45.9 | -50.0 | 4/4 |
 
 ---
 *Note: This report is dynamically updated by the automated daily GitHub Action using `collect.py`.*
