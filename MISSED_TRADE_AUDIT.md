@@ -1,33 +1,30 @@
 # Missed Trade Audit (generated with AUDIT_ENHANCEMENTS.md)
 
-**Date (T-1, IST):** 2026-12-28  
-**Generated:** 2026-12-29 22:28 IST via audit_missed.py  
+**Date (T-1, IST):** 2026-12-29  
+**Generated:** 2026-12-30 03:01 IST via audit_missed.py  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **TP ladder (R):** [1.0, 1.5, 2.0] · **Risk:** 0.50% of capital  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
-**Window:** 2026-12-28 (full IST day)  
+**Window:** 2026-12-29 (full IST day)  
 **Symbols audited:** 18 of 18
 
 ```text
 A) Unique setups by final outcome (what actually happened to each setup)
-      31  ALERT
-      30  NO_REACHABLE_TARGETS
-       2  COST_GATE
+      32  ALERT
+      31  NO_REACHABLE_TARGETS
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
-    2211  SETUP_EXPIRED
-    1493  WEAK_5M_CONFIRMATION
-     705  SETUP_MITIGATED
-     261  LOW_CONTEXT_SCORE
-     251  ALERT
-     248  NO_REACHABLE_TARGETS
-       8  EXPIRED
-       6  COST_GATE
-       1  INVALIDATED
+    2673  SETUP_EXPIRED
+    1392  WEAK_5M_CONFIRMATION
+     555  SETUP_MITIGATED
+     254  NO_REACHABLE_TARGETS
+     252  ALERT
+      42  LOW_CONTEXT_SCORE
+      16  EXPIRED
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   NO_REACHABLE_TARGETS  (30)
+   NO_REACHABLE_TARGETS  (31)
       file : risk.py
       where: _rupee_targets() (risk.py:386), TP_R_LADDER default (risk.py:70) overridden by profile tp_r_ladder; structure_limit from services/live_signal.py:233/374 and backtest.py:418
       find : grep -n "TP_R_LADDER\|structure_limit\|def _rupee_targets" risk.py services/live_signal.py backtest.py
@@ -35,12 +32,6 @@ D) Where to look (report only, nothing here is applied automatically)
       try  : A/B: structure_limit = farthest swing instead of the nearest, behind a flag
       try  : Check stop width first: a very wide OB-wick stop makes even 1.0R unreachable by construction
       note : Audit sizing now passes paper tp_r_ladder + causal atr_5m, matching live_signal.py.
-
-   COST_GATE  (2)
-      file : backtest.py / services/live_signal.py
-      where: MAX_COST_IN_R env (default 0.75)
-      find : grep -n "MAX_COST_IN_R" backtest.py services/live_signal.py
-      try  : Cost gate exists because fees eat the trade when the stop is tight. Leave it.
 
 C) Last bar of the window, per symbol
 
@@ -52,7 +43,7 @@ BTC
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-28 18:25:00 UTC, 1 setups seen)
+  (last bar of window 2026-12-29 18:25:00 UTC, 3 setups seen)
 
 ETH
   1H Bias            ✅
@@ -61,8 +52,8 @@ ETH
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-28 18:25:00 UTC, 5 setups seen)
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-29 18:25:00 UTC, 3 setups seen)
 
 SOL
   1H Bias            ✅
@@ -71,8 +62,8 @@ SOL
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-28 18:25:00 UTC, 4 setups seen)
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-29 18:25:00 UTC, 3 setups seen)
 
 XRP
   1H Bias            ✅
@@ -82,7 +73,7 @@ XRP
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-28 18:25:00 UTC, 2 setups seen)
+  (last bar of window 2026-12-29 18:25:00 UTC, 1 setups seen)
 
 AVAX
   1H Bias            ✅
@@ -91,18 +82,18 @@ AVAX
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-28 18:25:00 UTC, 4 setups seen)
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-29 18:25:00 UTC, 5 setups seen)
 
 LINK
   1H Bias            ✅
   15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
+  Setup Alive        ✅
+  Target Reachable   ❌
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-28 18:25:00 UTC, 5 setups seen)
+  Root cause: NO_REACHABLE_TARGETS
+  (last bar of window 2026-12-29 18:25:00 UTC, 6 setups seen)
 
 DOGE
   1H Bias            ✅
@@ -112,7 +103,7 @@ DOGE
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-28 18:25:00 UTC, 4 setups seen)
+  (last bar of window 2026-12-29 18:25:00 UTC, 4 setups seen)
 
 ADA
   1H Bias            ✅
@@ -121,20 +112,10 @@ ADA
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-28 18:25:00 UTC, 4 setups seen)
+  Root cause: SETUP_MITIGATED
+  (last bar of window 2026-12-29 18:25:00 UTC, 7 setups seen)
 
 DEXE
-  1H Bias            ✅
-  15M Setup          ✅
-  Setup Alive        ❌
-  Target Reachable   -
-  Entry Valid        -
-  Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-28 18:25:00 UTC, 1 setups seen)
-
-BANK
   1H Bias            ✅
   15M Setup          ✅
   Setup Alive        ✅
@@ -143,7 +124,17 @@ BANK
   Entry Valid        -
   Cost Gate          -
   Root cause: WEAK_5M_CONFIRMATION
-  (last bar of window 2026-12-28 18:25:00 UTC, 5 setups seen)
+  (last bar of window 2026-12-29 18:25:00 UTC, 2 setups seen)
+
+BANK
+  1H Bias            ✅
+  15M Setup          ✅
+  Setup Alive        ❌
+  Target Reachable   -
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-29 18:25:00 UTC, 2 setups seen)
 
 BNB
   1H Bias            ✅
@@ -152,8 +143,8 @@ BNB
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-28 18:25:00 UTC, 6 setups seen)
+  Root cause: SETUP_MITIGATED
+  (last bar of window 2026-12-29 18:25:00 UTC, 1 setups seen)
 
 SUI
   1H Bias            ✅
@@ -163,7 +154,7 @@ SUI
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-28 18:25:00 UTC, 4 setups seen)
+  (last bar of window 2026-12-29 18:25:00 UTC, 4 setups seen)
 
 HBAR
   1H Bias            ✅
@@ -172,8 +163,8 @@ HBAR
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-28 18:25:00 UTC, 2 setups seen)
+  Root cause: SETUP_MITIGATED
+  (last bar of window 2026-12-29 18:25:00 UTC, 6 setups seen)
 
 LTC
   1H Bias            ✅
@@ -183,7 +174,7 @@ LTC
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_MITIGATED
-  (last bar of window 2026-12-28 18:25:00 UTC, 1 setups seen)
+  (last bar of window 2026-12-29 18:25:00 UTC, 6 setups seen)
 
 BCH
   1H Bias            ✅
@@ -193,7 +184,7 @@ BCH
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-28 18:25:00 UTC, 5 setups seen)
+  (last bar of window 2026-12-29 18:25:00 UTC, 2 setups seen)
 
 DOT
   1H Bias            ✅
@@ -203,18 +194,17 @@ DOT
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-28 18:25:00 UTC, 1 setups seen)
+  (last bar of window 2026-12-29 18:25:00 UTC, 5 setups seen)
 
 1000PEPE
   1H Bias            ✅
   15M Setup          ✅
-  Setup Alive        ✅
-  5M Quality         ❌
+  Setup Alive        ❌
   Target Reachable   -
   Entry Valid        -
   Cost Gate          -
-  Root cause: WEAK_5M_CONFIRMATION
-  (last bar of window 2026-12-28 18:25:00 UTC, 6 setups seen)
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-29 18:25:00 UTC, 3 setups seen)
 
 XAU
   1H Bias            ✅
@@ -224,7 +214,7 @@ XAU
   Entry Valid        -
   Cost Gate          -
   Root cause: SETUP_EXPIRED
-  (last bar of window 2026-12-28 18:25:00 UTC, 3 setups seen)
+  (last bar of window 2026-12-29 18:25:00 UTC, 0 setups seen)
 ```
 
 > This shows WHICH gate blocked a trade, not whether the gate was wrong. A gate is only relaxed after out-of-sample evidence.
