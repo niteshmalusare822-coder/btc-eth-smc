@@ -30,8 +30,8 @@ let viabilityStarted = false;
 
 const CSS = `
 #status{min-height:40px;display:flex;align-items:center;justify-content:center;text-align:center}
-.coin-card{min-height:360px}
-.sig{font-size:13px;line-height:1.55;min-height:300px}
+.coin-card{min-height:250px}
+.sig{font-size:13px;line-height:1.55;min-height:205px}
 .sig .fresh-slot{min-height:34px;margin:8px 0}
 .sig .livepx{min-height:16px}
 .sig .act{display:inline-block;padding:3px 10px;border-radius:20px;
@@ -84,6 +84,17 @@ const CSS = `
 .q-best{color:#3fb950;font-weight:700}.q-watch{color:#d29922;font-weight:700}.q-weak{color:#8b949e;font-weight:700}
 .bias-warn{color:#ff7b72;font-weight:700}.zone-near-tag{color:#3fb950;font-weight:700}
 .lbl{color:#8b949e;font-size:10px;text-transform:uppercase;margin:12px 0 4px}
+/* Simple mode: cost/risk/score/tier/reasons/diagnostics live in .more,
+ * hidden until the Details toggle adds body.show-details. The toggle
+ * state is on <body>, so 30s re-renders never reset it (blink fix). */
+.more{display:none}
+body.show-details .more{display:block}
+.sig .more,.ew-card .more{border-top:1px dashed #2a2a3e;margin-top:8px;padding-top:6px;color:#8b949e;font-size:12px}
+.details-bar{max-width:900px;margin:10px auto 0;text-align:right;padding:0 4px}
+.details-toggle{background:#21262d;color:#e6edf3;border:1px solid #3a3a4e;
+  border-radius:16px;padding:5px 14px;font-size:12px;cursor:pointer}
+.details-toggle[aria-pressed="true"]{border-color:#5c6bc0;color:#fff}
+.simple-meta{color:#c9d1d9;font-size:12px;margin-top:6px}
 `;
 
 function injectCss() {
@@ -222,9 +233,35 @@ function livePxLine(s) {
 }
 function deltaLine(s) {
   const d = s && s.delta;
-  if (!d || !d.available) return `<div class="why delta">Delta: unavailable (unvalidated observation)</div>`;
+  if (!d || !d.available) return `<div class="why delta">Delta: unavailable (unvalidated)</div>`;
   const sign = d.delta_5m > 0 ? "+" : "";
-  return `<div class="why delta">Delta 5m ${sign}${d.delta_5m} · ${d.strength} · ${d.trend} · cumulative ${d.cumulative_delta} (unvalidated)</div>`;
+  return `<div class="why delta">Delta 5m ${sign}${d.delta_5m} · ${d.strength} · ${d.trend} (unvalidated)</div>`;
+}
+function deltaDetails(s) {
+  const d = s && s.delta;
+  if (!d || !d.available) return "";
+  const align = s.delta_alignment
+    ? ` · delta ${s.delta_alignment > 0 ? "sobat +1" : "viruddha −1"}` : "";
+  return `Delta cumulative ${d.cumulative_delta}${align}`;
+}
+function qualityBadge(w) {
+  if (!w || !w.quality_label) return "";
+  return `<span class="q-${String(w.quality_label).toLowerCase()}">${w.quality_label}</span>`;
+}
+function distanceExpiryLine(distancePct, expiresAt) {
+  const dist = distancePct != null ? `Distance ${distancePct}%` : "";
+  const exp = expiresAt ? `expires ${fmtIST(expiresAt)}` : "";
+  const line = [dist, exp].filter(Boolean).join(" · ");
+  return line ? `<div class="simple-meta">${line}</div>` : "";
+}
+function entryDistancePct(s, entry) {
+  if (s.watch_candidate && s.watch_candidate.distance_pct != null) {
+    return s.watch_candidate.distance_pct;
+  }
+  if (s.distance_pct != null) return s.distance_pct;
+  const price = s.live_price ?? s.price;
+  return (entry != null && price)
+    ? Math.round(Math.abs(entry - price) / price * 1000) / 1000 : null;
 }
 function setupAgeMin(s) {
   const t = s.setup_confirmed_ts ? new Date(s.setup_confirmed_ts).getTime() : NaN;
@@ -237,6 +274,11 @@ function nearestPoiLine(s) {
   if (!n) return `<div class="why">Watchlist: no POI within validity</div>`;
   const miss = (n.missing || []).join(", ") || "nothing — awaiting 5M trigger";
   return `<div class="why">Watchlist nearest POI: ${n.poi_quality} ${n.zone_bottom}–${n.zone_top} · entry ${n.entry} · ${n.distance_pct}% away · score ${n.context_score ?? "—"} · tier ${n.poi_tier ?? "—"} · missing: ${miss}</div>`;
+}
+function nearestPoiSimple(s) {
+  const n = s.nearest_poi || s.watchlist;
+  if (!n) return `<div class="why">Ata entry setup nahi.</div>`;
+  return `<div class="simple-meta">Nearest zone ${px(n.zone_bottom)}–${px(n.zone_top)} · entry ${px(n.entry)} · ${n.distance_pct ?? "—"}% lamb</div>`;
 }
 function renderFlat(s) {
   const bias = s.htf_bias_1h || "—";
@@ -267,15 +309,20 @@ function renderFlat(s) {
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
     ${deltaLine(s)}
-    <div class="chips">
-      ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
-      ${chip("15M", setupLabel, !!s.setup_15m)}
-      ${chip("5M", trig, trig !== "none" && trig !== "")}
+    ${nearestPoiSimple(s)}
+    ${distanceExpiryLine(null, s.expires_at)}
+    <div class="more">
+      <div class="chips">
+        ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
+        ${chip("15M", setupLabel, !!s.setup_15m)}
+        ${chip("5M", trig, trig !== "none" && trig !== "")}
+      </div>
+      <div class="why">${s.reason || s.error || "no alignment"}</div>
+      ${nearestPoiLine(s)}
+      <div class="why">Score ${s.context_score ?? s.nearest_poi?.context_score ?? "—"} · tier ${s.poi_tier ?? s.nearest_poi?.poi_tier ?? "—"}${(s.missing||[]).length ? " · missing: " + s.missing.join(", ") : ""}</div>
+      <div class="why">${deltaDetails(s)}</div>
+      <div class="src">${s.blocker ? s.blocker + " · " : ""}${s.source || ""} · ⏱️ ${signalTime(s)}</div>
     </div>
-    <div class="why">${s.reason || s.error || "no alignment"}</div>
-    ${nearestPoiLine(s)}
-    <div class="why">Score ${s.context_score ?? s.nearest_poi?.context_score ?? "—"} · tier ${s.poi_tier ?? s.nearest_poi?.poi_tier ?? "—"}${(s.missing||[]).length ? " · missing: " + s.missing.join(", ") : ""}</div>
-    <div class="src">${s.blocker ? s.blocker + " · " : ""}${s.source || ""} · ⏱️ ${signalTime(s)}</div>
   </div>`;
 }
 
@@ -285,7 +332,7 @@ function tpRow(tp) {
   const note = tp.reachable ? `${tp.r_multiple}R` :
     `<span style="color:#8b949e">${tp.note}</span>`;
   return `<tr class="${dead}"><td>${tp.level}</td><td>${px(tp.price)}</td>
-    <td>${inr(tp.net_inr)}</td><td>${note}</td></tr>`;
+    <td colspan="2">${note}</td></tr>`;
 }
 
 function renderSetup(s) {
@@ -321,8 +368,8 @@ function renderSetup(s) {
   const tpRows = [s.tp1, s.tp2, s.tp3].filter(tp => tp && tp.price).map(tp => {
     const reachable = tp.reachable !== false;
     return `<tr class="${reachable ? "" : "dead"}"><td>${tp.level || "TP"}</td>
-      <td>${px(tp.price)}</td><td>${inr(tp.net_inr || 0)}</td>
-      <td>${reachable ? `${tp.r_multiple || "—"}R` : (tp.note || "unreachable")}</td></tr>`;
+      <td>${px(tp.price)}</td>
+      <td colspan="2">${reachable ? `${tp.r_multiple || "—"}R` : (tp.note || "unreachable")}</td></tr>`;
   }).join("");
 
   const greyed = ["STALE","EXPIRED","DATA_UNAVAILABLE"].includes(s.freshness_state);
@@ -332,28 +379,35 @@ function renderSetup(s) {
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
     ${deltaLine(s)}
-    <div class="chips">
-      ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
-      ${chip("15M", poi, !!s.setup_15m)}
-      ${chip("5M", s.trigger_5m || "informational", false)}
-    </div>
+    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}</div>
     <table>
-      ${entry != null ? `<tr><td>Entry</td><td>${px(entry)}</td><td colspan="2">planned POI limit</td></tr>` : ""}
-      ${stop != null ? `<tr class="sl"><td>SL</td><td>${px(stop)}</td><td colspan="2">planned stop</td></tr>` : ""}
+      ${entry != null ? `<tr><td>Entry</td><td>${px(entry)}</td><td colspan="2">zone ${s.entry_zone ? s.entry_zone.map(px).join("–") : (s.zone ? px(s.zone.bottom) + "–" + px(s.zone.top) : "—")}</td></tr>` : ""}
+      ${stop != null ? `<tr class="sl"><td>SL</td><td>${px(stop)}</td><td colspan="2"></td></tr>` : ""}
       ${tpRows}
     </table>
-    <div class="why">${s.reason || "Valid 15M setup; waiting for the planned entry."}</div>
-    ${nearestPoiLine(s)}
-    <div class="why">Score ${s.context_score ?? "—"} · tier ${s.poi_tier ?? "—"} · ${(s.reasons || []).join(" · ") || poi}${(s.missing || []).length ? " · missing: " + s.missing.join(", ") : ""} · age ${setupAgeMin(s)}m · expires ${fmtIST(s.expires_at || s.setup_expires_ts)} · invalidation ${s.invalidation ?? stop ?? "—"} · zone ${s.entry_zone ? s.entry_zone.join("–") : (s.zone ? s.zone.bottom + "–" + s.zone.top : "—")}</div>
-    ${freshSignal ? `<div class="why">${s.manual_verify || "Scanner only — cross-verify on CoinDCX before any manual trade; no orders placed."}</div>` : ""}
-    <div class="src">${s.blocker || s.order_status || "PENDING_LIMIT"} · no price chasing · ${s.source || ""} · ⏱️ ${signalTime(s)}</div>
+    ${distanceExpiryLine(entryDistancePct(s, entry), s.expires_at || s.setup_expires_ts)}
+    ${freshSignal ? `<div class="why">CoinDCX var cross-verify kar — scanner order lavat nahi.</div>` : ""}
+    <div class="more">
+      <div class="chips">
+        ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
+        ${chip("15M", poi, !!s.setup_15m)}
+        ${chip("5M", s.trigger_5m || "informational", false)}
+      </div>
+      <div class="why">${s.reason || "Valid 15M setup; waiting for the planned entry."}</div>
+      ${nearestPoiLine(s)}
+      <div class="why">Score ${s.context_score ?? "—"} · tier ${s.poi_tier ?? "—"}${s.watch_candidate?.quality_score != null ? " · quality score " + s.watch_candidate.quality_score : ""}${s.cost_in_r != null ? " · cost " + Number(s.cost_in_r).toFixed(2) + "R" : ""}${s.risk_inr != null ? " · risk " + inr(s.risk_inr) : ""} · ${(s.reasons || []).join(" · ") || poi}${(s.missing || []).length ? " · missing: " + s.missing.join(", ") : ""} · age ${setupAgeMin(s)}m · invalidation ${s.invalidation ?? stop ?? "—"}</div>
+      <div class="why">${deltaDetails(s.watch_candidate || s)}</div>
+      <div class="src">${s.blocker || s.order_status || "PENDING_LIMIT"} · no price chasing · ${s.source || ""} · ⏱️ ${signalTime(s)}</div>
+    </div>
   </div>`;
 }
 
 function renderTicket(s) {
   const dir = s.action === "BUY" ? "buy" : "sell";
   const warn = s.tradeable ? "" :
-    `<div class="warn">Fee is ${(s.cost_in_r * 100).toFixed(0)}% of the stop distance — above the ${s.max_cost_pct ?? '?'}% limit. Flagged not tradeable.</div>`;
+    `<div class="warn">⚠️ Not tradeable — karan Details madhe.</div>`;
+  const warnDetail = s.tradeable ? "" :
+    `Fee is ${(s.cost_in_r * 100).toFixed(0)}% of the stop distance — above the ${s.max_cost_pct ?? '?'}% limit. Flagged not tradeable. `;
 
   const greyed = ["STALE","EXPIRED","DATA_UNAVAILABLE"].includes(s.freshness_state);
   return `<div class="sig ${greyed ? "greyed" : ""}" data-freshness="${s.freshness_state || ""}">
@@ -362,29 +416,35 @@ function renderTicket(s) {
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
     ${deltaLine(s)}
-    <div class="chips">
-      ${chip("1H", s.htf_bias_1h, true)}
-      ${chip("15M", s.zone && s.zone.has_fvg ? "OB+FVG" : "OB", true)}
-      ${chip("5M(info)", s.trigger_5m, true)}
-    </div>
+    <div class="simple-meta">${qualityBadge(s.watch_candidate)}</div>
     ${warn}
     <table>
-      <tr><td>Entry</td><td>${px(s.entry)}</td><td colspan="2">limit at ${s.zone?.entry_mode || "planned level"}</td></tr>
-      <tr class="sl"><td>SL</td><td>${px(s.sl)}</td><td>${inr(s.risk_inr)}</td><td>${pc(s.sl_distance_pct)}</td></tr>
+      <tr><td>Entry</td><td>${px(s.entry)}</td><td colspan="2">zone ${s.entry_zone ? s.entry_zone.map(px).join("–") : (s.zone ? px(s.zone.bottom) + "–" + px(s.zone.top) : "—")}</td></tr>
+      <tr class="sl"><td>SL</td><td>${px(s.sl)}</td><td colspan="2"></td></tr>
       ${tpRow(s.tp1)}${tpRow(s.tp2)}${tpRow(s.tp3)}
     </table>
-    <div class="kv">
-      <div><label>Size</label><b>${px(s.position_size_qty)}</b></div>
-      <div><label>Notional</label><b>${inr(s.notional_inr)}</b></div>
-      <div><label>Margin</label><b>${inr(s.margin_inr)}</b></div>
-      <div><label>Leverage</label><b>${s.leverage_used}x</b></div>
-      <div><label>Risk</label><b>${inr(s.risk_inr)}</b></div>
-      <div><label>R:R</label><b>${s.risk_reward ?? "—"}</b></div>
-      <div><label>Fees</label><b>${inr(s.fees_inr)}</b></div>
-      <div><label>Slippage</label><b>${inr(s.slippage_inr)}</b></div>
+    ${distanceExpiryLine(entryDistancePct(s, s.entry), s.expires_at)}
+    <div class="more">
+      <div class="chips">
+        ${chip("1H", s.htf_bias_1h, true)}
+        ${chip("15M", s.zone && s.zone.has_fvg ? "OB+FVG" : "OB", true)}
+        ${chip("5M(info)", s.trigger_5m, true)}
+      </div>
+      <div class="why">${warnDetail}TP net: ${[s.tp1, s.tp2, s.tp3].filter(Boolean).map(t => `${t.level} ${inr(t.net_inr)}`).join(" · ")}</div>
+      <div class="kv">
+        <div><label>Size</label><b>${px(s.position_size_qty)}</b></div>
+        <div><label>Notional</label><b>${inr(s.notional_inr)}</b></div>
+        <div><label>Margin</label><b>${inr(s.margin_inr)}</b></div>
+        <div><label>Leverage</label><b>${s.leverage_used}x</b></div>
+        <div><label>Risk</label><b>${inr(s.risk_inr)}</b></div>
+        <div><label>R:R</label><b>${s.risk_reward ?? "—"}</b></div>
+        <div><label>Fees</label><b>${inr(s.fees_inr)}</b></div>
+        <div><label>Slippage</label><b>${inr(s.slippage_inr)}</b></div>
+      </div>
+      <div class="why">${s.reason || ""}</div>
+      <div class="why">${deltaDetails(s.watch_candidate || s)}</div>
+      <div class="src">${s.source || ""} · ⏱️ <b>Signal Time:</b> ${signalTime(s)}</div>
     </div>
-    <div class="why">${s.reason || ""}</div>
-    <div class="src">${s.source || ""} · ⏱️ <b>Signal Time:</b> ${signalTime(s)}</div>
   </div>`;
 }
 
@@ -446,18 +506,20 @@ function renderEarlyWatch(d) {
   const tp = t => t && t.price != null ? px(t.price) + (t.r_multiple != null ? ` (${Number(t.r_multiple).toFixed(2)}R)` : "") : "—";
   const cards = list.map(w => `
     <div class="ew-card${w.zone_near ? " zone-near" : ""}">
-      <span class="q-${(w.quality_label || "WATCH").toLowerCase()}">${w.quality_label || "WATCH"}${w.quality_score != null ? " (" + w.quality_score + ")" : ""}</span>
-      <b class="dir-${w.direction === "BUY" ? "buy" : "sell"}">WATCH ${w.direction}</b>
-      <b>${w.symbol}/USDT${w.symbol === "XAU" ? " · GOLD" : ""}</b> · score ${w.context_score ?? "—"} · tier ${w.poi_tier ?? "—"}
+      ${qualityBadge(w) || `<span class="q-watch">WATCH</span>`}
+      <b class="dir-${w.direction === "BUY" ? "buy" : "sell"}">${w.direction}</b>
+      <b>${w.symbol}/USDT${w.symbol === "XAU" ? " · GOLD" : ""}</b>
       ${w.paper_actionable ? "· PAPER signal" : "· confirmation pending"}
       ${w.bias_warning ? `<span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}
       ${w.tp_warning ? `<span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}
       ${w.zone_near ? `<span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}
       <br>Entry ${px(w.entry)} (zone ${w.entry_zone ? w.entry_zone.map(px).join("–") : "—"})
       · SL ${px(w.sl)} · TP1 ${tp(w.tp1)} · TP2 ${tp(w.tp2)} · TP3 ${tp(w.tp3)}
-      <br>${deltaLine(w).replace(/<\/?div[^>]*>/g, "")}${w.delta_alignment ? " · delta " + (w.delta_alignment > 0 ? "sobat +1" : "viruddha −1") : ""}
-      <br>Distance ${w.distance_pct ?? "—"}%${w.cost_in_r != null ? " · cost " + Number(w.cost_in_r).toFixed(2) + "R" : ""} · expires ${fmtIST(w.expires_at)} · source ${w.source || "coindcx"}
-      <br><span class="why">${(w.reasons || []).join(" · ")}${(w.missing || []).length ? " · missing: " + w.missing.join(", ") : ""}</span>
+      <br>${deltaLine(w).replace(/<\/?div[^>]*>/g, "")}
+      <br>Distance ${w.distance_pct ?? "—"}% · expires ${fmtIST(w.expires_at)}
+      <div class="more">score ${w.context_score ?? "—"} · tier ${w.poi_tier ?? "—"}${w.quality_score != null ? " · quality score " + w.quality_score : ""}${w.cost_in_r != null ? " · cost " + Number(w.cost_in_r).toFixed(2) + "R" : ""} · source ${w.source || "coindcx"}
+      <br>${deltaDetails(w)}
+      <br><span class="why">${(w.reasons || []).join(" · ")}${(w.missing || []).length ? " · missing: " + w.missing.join(", ") : ""}</span></div>
     </div>`).join("");
   setHtmlIfChanged(el, `<div class="ew"><h3>👀 EARLY WATCH — pending limit sathi</h3>
     <div class="sub">Setup confirm hotach dakhavto. CoinDCX var cross-verify kar, order scanner lavat nahi.</div>
@@ -655,8 +717,36 @@ function armRow(m) {
 }
 
 /* Fixed multi-timeframe engine: 1H bias, 15M setup, 5M entry. */
+function injectDetailsToggle() {
+  if (document.getElementById("details-toggle")) return;
+  const bar = document.createElement("div");
+  bar.className = "details-bar";
+  const btn = document.createElement("button");
+  btn.id = "details-toggle";
+  btn.className = "details-toggle";
+  btn.type = "button";
+  const apply = (show) => {
+    document.body.classList.toggle("show-details", show);
+    btn.setAttribute("aria-pressed", show ? "true" : "false");
+    btn.textContent = show ? "Details lapav" : "Details dakhav";
+  };
+  let show = false;
+  try { show = localStorage.getItem("smc-show-details") === "1"; } catch (e) {}
+  apply(show);
+  btn.addEventListener("click", () => {
+    show = !document.body.classList.contains("show-details");
+    apply(show);
+    try { localStorage.setItem("smc-show-details", show ? "1" : "0"); } catch (e) {}
+  });
+  bar.appendChild(btn);
+  const ew = document.getElementById("early-watch");
+  if (ew && ew.parentNode) ew.parentNode.insertBefore(bar, ew);
+  else document.body.appendChild(bar);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   injectCss();
+  injectDetailsToggle();
   const tf = document.getElementById("bt-tf");
   if (tf) {
     tf.innerHTML = `<option>1H bias · 15M setup · 5M entry</option>`;

@@ -120,7 +120,7 @@ def test_served_at_alias_and_ist_expiry():
     src = (ROOT / "app.py").read_text()
     assert '"served_at": served' in src
     assert '"generated_at": served' in src  # deprecated alias
-    assert "fmtIST(s.expires_at" in JS
+    assert "distanceExpiryLine(entryDistancePct(s, entry), s.expires_at" in JS  # simple mode expiry line, IST via fmtIST inside
     assert "setupAgeMin(s)" in JS
 
 
@@ -150,7 +150,7 @@ def test_header_states_and_fast_repoll():
     assert "🟢 Live" in JS and "🔴 Data unavailable" in JS
     assert "freshCount === results.length" in JS
     assert "setTimeout(loadSignals, 7000)" in JS
-    assert "script.js?v=28" in (ROOT / "index.html").read_text()
+    assert "script.js?v=29" in (ROOT / "index.html").read_text()
 
 
 def test_proactive_timer_and_bounds():

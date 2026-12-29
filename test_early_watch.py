@@ -35,7 +35,7 @@ def test_expired_and_fvg_only_excluded():
 
 def test_frontend_early_watch():
     js=(ROOT/"script.js").read_text(); html=(ROOT/"index.html").read_text()
-    assert 'id="early-watch"' in html and "script.js?v=28" in html
+    assert 'id="early-watch"' in html and "script.js?v=29" in html
     assert "renderEarlyWatch" in js and "EARLY WATCH" in js
     assert "watch_candidates" in js and "setHtmlIfChanged(el" in js
 
