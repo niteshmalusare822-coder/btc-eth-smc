@@ -297,6 +297,34 @@ def classify_freshness(row, info, now=None):
     return out
 
 
+def actionable_breakdown(rows, served_at):
+    """Split fresh paper-actionable count: now vs expiring/distant/weak.
+
+    Display only -- no gate/strategy change. A candidate is "other"
+    when expiry <30m, entry distance >0.5%, or quality WEAK, so a
+    headline count never implies all are takeable now.
+    """
+    now = expiring = distant = weak = other = 0
+    for r in rows:
+        if not r.get("paper_actionable") or r.get("freshness_state") != "FRESH_SIGNAL":
+            continue
+        wc = r.get("watch_candidate") or {}
+        exp = _parse_ts(r.get("expires_at") or wc.get("expires_at"))
+        is_expiring = bool(exp and exp.timestamp() - served_at < 1800)
+        dist = wc.get("distance_pct")
+        is_distant = bool(dist is not None and dist > 0.5)
+        is_weak = wc.get("quality_label") == "WEAK"
+        expiring += is_expiring; distant += is_distant; weak += is_weak
+        if is_expiring or is_distant or is_weak:
+            other += 1
+        else:
+            now += 1
+    return {"paper_actionable_now": now, "paper_actionable_other": other,
+            "paper_actionable_expiring": expiring,
+            "paper_actionable_distant": distant,
+            "paper_actionable_weak": weak}
+
+
 def _proactive_refresh_loop():
     """Backend timer: refresh signal caches before they go stale.
 
@@ -746,6 +774,7 @@ def signals():
                     "paper_actionable": sum(
                         1 for r in out if r.get("paper_actionable")
                         and r.get("freshness_state") == "FRESH_SIGNAL"),
+                    **actionable_breakdown(out, served),
                     "actionable": sum(1 for r in out
                                       if r.get("action") in ("BUY", "SELL")
                                       and r.get("tradeable")

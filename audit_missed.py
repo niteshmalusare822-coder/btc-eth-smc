@@ -308,8 +308,9 @@ def main():
     ap.add_argument("--out", default="MISSED_TRADE_AUDIT.md")
     a = ap.parse_args()
 
-    syms = ([s.strip().upper() for s in a.symbols.split(",") if s.strip()]
-            if a.symbols else list(D.PAIR_MAP))
+    # Union with PAIR_MAP (incl. XAU) even when workflow passes a
+    # stale explicit list -- see collect.resolve_symbols.
+    syms = C.resolve_symbols(a.symbols.split(",") if a.symbols else None)
     bars = D.clamp_bars(a.bars)
 
     report_date = datetime.now(IST).date() - timedelta(days=1)
