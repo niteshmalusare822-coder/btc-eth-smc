@@ -44,6 +44,7 @@ PAIR_MAP = {
     "DOT": "B-DOT_USDT",
     "1000PEPE": "B-1000PEPE_USDT",
     "XAU": "B-XAU_USDT",  # GOLD perpetual
+    "SKYAI": "B-SKYAI_USDT",  # HIGH RISK, unvalidated, observation only
 }
 
 # Preferred CCXT symbols.
@@ -68,6 +69,7 @@ CCXT_MAP = {
     "DOT": "B-DOT_USDT",
     "1000PEPE": "B-1000PEPE_USDT",
     "XAU": "B-XAU_USDT",
+    "SKYAI": "B-SKYAI_USDT",
 }
 
 FAILOVER = [

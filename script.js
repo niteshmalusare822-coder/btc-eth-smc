@@ -11,7 +11,7 @@
  */
 
 const API = "https://btc-eth-smc.onrender.com";
-const SYMBOLS = ["BTC", "ETH", "SOL", "XRP", "AVAX", "LINK", "DOGE", "ADA", "DEXE", "BANK", "BNB", "SUI", "HBAR", "LTC", "BCH", "DOT", "1000PEPE", "XAU"];
+const SYMBOLS = ["BTC", "ETH", "SOL", "XRP", "AVAX", "LINK", "DOGE", "ADA", "DEXE", "BANK", "BNB", "SUI", "HBAR", "LTC", "BCH", "DOT", "1000PEPE", "XAU", "SKYAI"];
 const REFRESH_MS = 30000;
 const SENTIMENT_REFRESH_MS = 300000;
 const PRICE_REFRESH_MS = 3000;
@@ -380,7 +380,7 @@ function renderSetup(s) {
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
     ${deltaLine(s)}
-    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${(s.watch_candidate?.quality_cap_reasons || []).some(r => String(r).includes("cost jast")) ? ` <span class="bias-warn">⚠️ cost jast</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}</div>
+    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.symbol === "SKYAI" || s.observation_only ? ` <span class="bias-warn">⚠️ HIGH RISK · unvalidated · observation only</span>` : ""}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${(s.watch_candidate?.quality_cap_reasons || []).some(r => String(r).includes("cost jast")) ? ` <span class="bias-warn">⚠️ cost jast</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}</div>
     <table>
       ${entry != null ? `<tr><td>Entry</td><td>${px(entry)}</td><td colspan="2">zone ${s.entry_zone ? s.entry_zone.map(px).join("–") : (s.zone ? px(s.zone.bottom) + "–" + px(s.zone.top) : "—")}</td></tr>` : ""}
       ${stop != null ? `<tr class="sl"><td>SL</td><td>${px(stop)}</td><td colspan="2"></td></tr>` : ""}
@@ -510,7 +510,8 @@ function renderEarlyWatch(d) {
       ${qualityBadge(w) || `<span class="q-watch">WATCH</span>`}
       <b class="dir-${w.direction === "BUY" ? "buy" : "sell"}">${w.direction}</b>
       <b>${w.symbol}/USDT${w.symbol === "XAU" ? " · GOLD" : ""}</b>
-      ${w.paper_actionable ? "· PAPER signal" : "· confirmation pending"}
+      ${w.symbol === "SKYAI" || w.observation_only ? `<span class="bias-warn">⚠️ HIGH RISK · unvalidated · observation only</span>` : ""}
+      ${w.paper_actionable ? "· PAPER signal" : w.observation_only ? "· observation only" : "· confirmation pending"}
       ${w.bias_warning ? `<span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}
       ${w.tp_warning ? `<span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}
       ${(w.quality_cap_reasons || []).some(r => String(r).includes("cost jast")) ? `<span class="bias-warn">⚠️ cost jast</span>` : ""}

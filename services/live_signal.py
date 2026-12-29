@@ -17,6 +17,9 @@ import risk as R
 LIVE_BARS_5M = D.clamp_bars(os.environ.get("LIVE_BARS_5M", 1200))
 MAX_COST_IN_R = float(os.environ.get("MAX_COST_IN_R", 0.75))
 MAX_SIGNAL_BAR_AGE_SECONDS = float(os.environ.get("MAX_SIGNAL_BAR_AGE_SECONDS", 600))
+# HIGH RISK, unvalidated, paper-observation only: never BEST, never
+# paper_actionable, never armed in the paper manager.
+OBSERVATION_ONLY_SYMBOLS = {"SKYAI"}
 
 
 def _base(symbol: str, action: str, reason: str, **extra) -> dict:
@@ -40,6 +43,9 @@ def _base(symbol: str, action: str, reason: str, **extra) -> dict:
         "data_age_sec": None, "signal_bar_age_seconds": None,
         "freshness_state": None,
         "signal_generated_at": datetime.now(timezone.utc).isoformat(),
+        "observation_only": symbol in OBSERVATION_ONLY_SYMBOLS,
+        "high_risk": symbol in OBSERVATION_ONLY_SYMBOLS,
+        "unvalidated": symbol in OBSERVATION_ONLY_SYMBOLS,
     }
     result.update(extra)
     if result.get("last_closed") and not result.get("last_closed_bar_open_utc"):
@@ -207,7 +213,7 @@ def _display_fields(setup, bias=None, blocker=None):
 
 def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
                    distance_pct, missing, tp1_reachable=True,
-                   minutes_to_expiry=None):
+                   minutes_to_expiry=None, symbol=None):
     """Display-only entry quality ranking (no gate/strategy change).
 
     Scores how clean a candidate entry looks so the best pending-limit
@@ -255,6 +261,8 @@ def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
     # cost is 0.25R or more (fees eat the trade; research 2026-12-29)
     # must never be presented as the best pending-limit entry.
     cap_reasons = []
+    if symbol in OBSERVATION_ONLY_SYMBOLS:
+        cap_reasons.append("HIGH RISK observation only")
     if cost_in_r is not None and cost_in_r >= 0.25:
         cap_reasons.append("cost jast (0.25R+)")
     if not tp1_reachable:
@@ -314,7 +322,8 @@ def _watch_candidate(symbol, setup, bias, blocker, price, df5, df15, ctx, ts, pa
                              getattr(setup, "poi_tier", None), cost_in_r,
                              distance_pct, disp["missing"],
                              tp1_reachable=tp1_reachable,
-                             minutes_to_expiry=minutes_to_expiry)
+                             minutes_to_expiry=minutes_to_expiry,
+                             symbol=symbol)
     return {
         "symbol": symbol, "direction": direction, "side": side,
         "entry": entry, "entry_zone": [float(setup.zone_bottom), float(setup.zone_top)],
@@ -332,6 +341,10 @@ def _watch_candidate(symbol, setup, bias, blocker, price, df5, df15, ctx, ts, pa
         "setup_age_min": disp["setup_age_min"],
         "reasons": disp["reasons"], "missing": disp["missing"],
         "blocker": blocker, "setup_state": state,
+        "observation_only": symbol in OBSERVATION_ONLY_SYMBOLS,
+        "high_risk": symbol in OBSERVATION_ONLY_SYMBOLS,
+        "unvalidated": symbol in OBSERVATION_ONLY_SYMBOLS,
+        "paper_actionable": False,
         "note": "pending limit sathi — CoinDCX var cross-verify kar, order scanner lavat nahi",
     }
 
@@ -487,7 +500,7 @@ def build_signal(symbol: str, profile: str | None = None) -> dict:
                 "order_status": "NOT_TRADEABLE_COST"}
 
     tps = list(sizing.tps or [])[:3] + [None] * (3 - len(sizing.tps or []))
-    paper = bool(params.get("paper_only"))
+    paper = bool(params.get("paper_only")) and symbol not in OBSERVATION_ONLY_SYMBOLS
     return {**base, **fields,
             "action": (f"PAPER_{action}" if paper else "WATCHING"),
             "tradeable": False, "paper_actionable": paper,
