@@ -1,27 +1,27 @@
 # Missed Trade Audit (generated with AUDIT_ENHANCEMENTS.md)
 
 **Date (T-1, IST):** 2026-12-28  
-**Generated:** 2026-12-29 08:18 IST via audit_missed.py  
+**Generated:** 2026-12-29 13:27 IST via audit_missed.py  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **TP ladder (R):** [1.0, 1.5, 2.0] · **Risk:** 0.50% of capital  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
 **Window:** 2026-12-28 (full IST day)  
-**Symbols audited:** 17 of 17
+**Symbols audited:** 18 of 18
 
 ```text
 A) Unique setups by final outcome (what actually happened to each setup)
+      31  ALERT
       30  NO_REACHABLE_TARGETS
-      28  ALERT
        2  COST_GATE
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
-    2088  SETUP_EXPIRED
-    1402  WEAK_5M_CONFIRMATION
-     669  SETUP_MITIGATED
+    2211  SETUP_EXPIRED
+    1493  WEAK_5M_CONFIRMATION
+     705  SETUP_MITIGATED
+     261  LOW_CONTEXT_SCORE
+     251  ALERT
      248  NO_REACHABLE_TARGETS
-     240  LOW_CONTEXT_SCORE
-     235  ALERT
-       7  EXPIRED
+       8  EXPIRED
        6  COST_GATE
        1  INVALIDATED
 
@@ -215,6 +215,16 @@ DOT
   Cost Gate          -
   Root cause: WEAK_5M_CONFIRMATION
   (last bar of window 2026-12-28 18:25:00 UTC, 6 setups seen)
+
+XAU
+  1H Bias            ✅
+  15M Setup          ✅
+  Setup Alive        ❌
+  Target Reachable   -
+  Entry Valid        -
+  Cost Gate          -
+  Root cause: SETUP_EXPIRED
+  (last bar of window 2026-12-28 18:25:00 UTC, 3 setups seen)
 ```
 
 > This shows WHICH gate blocked a trade, not whether the gate was wrong. A gate is only relaxed after out-of-sample evidence.

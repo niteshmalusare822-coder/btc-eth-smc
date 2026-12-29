@@ -1,8 +1,9 @@
 # 📅 Daily SMC MTF Audit Report
 
 **Date (T-1, IST):** 2026-12-28 — trades that exited yesterday IST  
-**Generated:** 2026-12-29 08:14 IST via collect.py (GitHub Action)  
+**Generated:** 2026-12-29 13:23 IST via collect.py (GitHub Action)  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
+**Symbols audited:** 18 of 18  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
 **Objective:** Measure the SMC_MTF rules against a matched-random null, then improve only when the improvement survives out-of-sample testing, walk-forward validation, and sensitivity checks.
 
@@ -20,20 +21,20 @@
 - **Entry model:** `limit_ote` at the canonical POI edge
 
 ## Full-Window Out-of-Sample Pooled Edge (not T-1)
-- **Total Symbols Usable:** 17
-- **Pooled Edge (INR/trade, full OOS window):** 45.2
-- **Standard Error:** 4.2
-- **Sigma (Z-Score):** 10.72
+- **Total Symbols Usable:** 18
+- **Pooled Edge (INR/trade, full OOS window):** 41.7
+- **Standard Error:** 3.9
+- **Sigma (Z-Score):** 10.64
 - **Significant at 95%:** True
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
 
 ## T-1 Day Results (2026-12-28 IST only)
-- **Total Trades Pooled (T-1):** 13
-- **Pooled Net PnL (INR, T-1):** -45.0
-- **Pooled Profit Factor (T-1):** 0.85
+- **Total Trades Pooled (T-1):** 14
+- **Pooled Net PnL (INR, T-1):** -95.0
+- **Pooled Profit Factor (T-1):** 0.73
 - **Long (T-1):** {'trades': 12, 'win_rate_pct': 58.3, 'per_trade_inr': 0.4, 'net_inr': 5.0}
-- **Short (T-1):** {'trades': 1, 'win_rate_pct': 0.0, 'per_trade_inr': -50.0, 'net_inr': -50.0}
+- **Short (T-1):** {'trades': 2, 'win_rate_pct': 0.0, 'per_trade_inr': -50.0, 'net_inr': -100.0}
 
 ## Verdict
 > NO-GO — relative edge may be positive, but pooled net P&L is not profitable after costs. Keep the strategy in research and improve/validate the rules before deployment.
@@ -52,9 +53,9 @@ A relative edge is not enough for production. The strategy is **not considered p
 | DOGE | 1 | 0.0% | 0.0 | -50.0 | -88.5 | +48.4 | -50.0 | 4/4 |
 | ADA | 2 | 100.0% | n/a | 24.5 | -62.4 | +61.0 | 49.0 | 4/4 |
 | BANK | 1 | 100.0% | n/a | 86.0 | -38.5 | +62.5 | 86.0 | 4/4 |
-| SUI | 1 | 100.0% | n/a | 27.0 | -73.6 | +46.9 | 27.0 | 4/4 |
+| SUI | 1 | 100.0% | n/a | 27.0 | -73.4 | +49.3 | 27.0 | 4/4 |
 | BCH | 1 | 100.0% | n/a | 18.0 | -72.3 | +50.5 | 18.0 | 4/4 |
-| 1000PEPE | 1 | 0.0% | 0.0 | -50.0 | -59.8 | +49.9 | -50.0 | 3/4 |
+| 1000PEPE | 2 | 0.0% | 0.0 | -50.0 | -67.6 | +48.7 | -100.0 | 3/4 |
 
 ---
 *Note: This report is dynamically updated by the automated daily GitHub Action using `collect.py`.*
