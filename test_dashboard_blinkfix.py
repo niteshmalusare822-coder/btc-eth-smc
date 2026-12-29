@@ -13,7 +13,7 @@ HTML = (ROOT / "index.html").read_text()
 
 
 def test_cache_bust_bumped():
-    assert "script.js?v=28" in HTML
+    assert "script.js?v=29" in HTML
 
 
 def test_cards_morph_in_place_and_skip_identical():
@@ -38,7 +38,7 @@ def test_status_and_viability_change_guarded():
 
 def test_layout_heights_reserved():
     assert "#status{min-height:40px" in JS
-    assert ".coin-card{min-height:360px}" in JS
+    assert ".coin-card{min-height:250px}" in JS  # simple mode: shorter reserved height
     assert ".sig .fresh-slot{min-height:34px" in JS
     assert '<div class="fresh-slot"></div>' in JS
     assert '<div class="livepx"></div>' in JS
