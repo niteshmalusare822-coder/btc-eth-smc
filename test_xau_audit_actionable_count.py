@@ -10,10 +10,10 @@ OLD17 = "BTC,ETH,SOL,XRP,AVAX,LINK,DOGE,ADA,DEXE,BANK,BNB,SUI,HBAR,LTC,BCH,DOT,1
 
 def test_resolve_symbols_unions_xau_from_stale_workflow_list():
     syms = collect.resolve_symbols(OLD17.split(","))
-    assert len(syms) == 18 and "XAU" in syms
+    assert len(syms) == 19 and "XAU" in syms and "SKYAI" in syms
     assert syms[:17] == OLD17.split(",")
     assert collect.resolve_symbols() == list(D.PAIR_MAP)
-    assert len(D.PAIR_MAP) == 18
+    assert len(D.PAIR_MAP) == 19
 
 
 def test_workflow_and_generators_include_xau():
@@ -51,4 +51,4 @@ def test_frontend_header_shows_both_counts():
     js = open(os.path.join(here, "script.js")).read()
     assert "paper_actionable_now" in js and "paper_actionable_other" in js
     assert "paper signals ata" in js and "expiring/lamb/weak" in js
-    assert "script.js?v=30" in open(os.path.join(here, "index.html")).read()
+    assert "script.js?v=31" in open(os.path.join(here, "index.html")).read()

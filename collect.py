@@ -32,7 +32,7 @@ def resolve_symbols(requested=None):
     """Audit always covers every PAIR_MAP symbol (incl. XAU gold).
 
     The GitHub workflow passes an explicit --symbols list that predates
-    XAU; unioning with PAIR_MAP keeps reports at 18 symbols even if
+    XAU; unioning with PAIR_MAP keeps reports at 19 symbols even if
     that list is stale. Requested order is preserved, missing
     PAIR_MAP symbols are appended.
     """

@@ -158,6 +158,12 @@ SYMBOL_COST_CONFIG = {
         "slippage": 0.0002,
         "min_notional_inr": 650
     },
+    "SKYAI": {  # HIGH RISK unvalidated; CoinDCX maker 0.0236% taker 0.059%
+        "maker": 0.000236,
+        "taker": 0.00059,
+        "slippage": 0.001,   # conservative: crash/pump-dump volatility
+        "min_notional_inr": 650  # venue min 6 USDT
+    },
     "DOGE": {
         "maker": 0.0005,
         "taker": 0.0005,
@@ -222,7 +228,7 @@ LEVERAGE_FRACTION = float(os.environ.get("LEVERAGE_FRACTION", 0.20))
 
 # CoinDCX futures maximums. VERIFY these against the venue before going live —
 # they change, and a stale number here silently caps or inflates your margin.
-MAX_LEVERAGE_BY_SYMBOL = {"BTC": 100, "ETH": 100, "DEXE": 25, "BANK": 20, "XAU": 5}
+MAX_LEVERAGE_BY_SYMBOL = {"BTC": 100, "ETH": 100, "DEXE": 25, "BANK": 20, "XAU": 5, "SKYAI": 5}  # SKYAI allowed = 1x
 DEFAULT_MAX_LEVERAGE = 20
 
 

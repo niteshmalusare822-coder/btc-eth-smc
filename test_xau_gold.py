@@ -6,13 +6,13 @@ import risk as R
 ROOT = Path(__file__).parent
 
 def test_xau_is_18th_symbol_everywhere():
-    assert A.SYMBOLS[-1] == "XAU" and len(A.SYMBOLS) == 18
+    assert A.SYMBOLS[-2] == "XAU" and len(A.SYMBOLS) == 19
     assert D.PAIR_MAP["XAU"] == "B-XAU_USDT"
     assert D.CCXT_MAP["XAU"] == "B-XAU_USDT"
     js = (ROOT / "script.js").read_text()
     html = (ROOT / "index.html").read_text()
     assert '"XAU"' in js and 'id="xau-content"' in html
-    assert "XAU/USDT · GOLD" in html and "script.js?v=30" in html
+    assert "XAU/USDT · GOLD" in html and "script.js?v=31" in html
     # audit generators union with PAIR_MAP, so XAU is included even
     # when the workflow passes a stale explicit symbol list
     assert "resolve_symbols" in (ROOT / "audit_missed.py").read_text()

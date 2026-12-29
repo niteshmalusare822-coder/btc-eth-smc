@@ -66,6 +66,8 @@ PAPER = PaperRiskManager.from_env()
 
 
 def _observe_paper(res):
+    if isinstance(res, dict) and res.get("observation_only"):
+        return res  # HIGH RISK observation-only symbols never arm paper
     if PAPER.enabled:
         try:
             PAPER.observe_signal(res)
@@ -76,7 +78,7 @@ def _observe_paper(res):
 app = Flask(__name__)
 CORS(app, resources={r"/api/*": {"origins": "*"}})
 
-SYMBOLS = ["BTC", "ETH", "DEXE", "SOL", "XRP", "AVAX", "LINK", "DOGE", "ADA", "BNB", "BANK", "SUI", "HBAR", "LTC", "BCH", "DOT", "1000PEPE", "XAU"]
+SYMBOLS = ["BTC", "ETH", "DEXE", "SOL", "XRP", "AVAX", "LINK", "DOGE", "ADA", "BNB", "BANK", "SUI", "HBAR", "LTC", "BCH", "DOT", "1000PEPE", "XAU", "SKYAI"]
 SIGNAL_TTL = int(os.environ.get("SIGNAL_TTL", 120))
 # Stage 1 freshness (owner-approved): stale beyond 900s is DATA
 # UNAVAILABLE, never a fresh NO TRADE / PAPER BUY. Bar-age cap mirrors
