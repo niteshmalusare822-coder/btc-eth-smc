@@ -365,7 +365,8 @@ function renderSetup(s) {
     (s.zone?.has_fvg ? "OB + FVG" : "OB/FVG");
   const entry = s.entry ?? s.entry_level;
   const stop = s.sl ?? s.stop_level;
-  const tpRows = [s.tp1, s.tp2, s.tp3].filter(tp => tp && tp.price).map(tp => {
+  const wcTps = s.watch_candidate || {};
+  const tpRows = [s.tp1 || wcTps.tp1, s.tp2 || wcTps.tp2, s.tp3 || wcTps.tp3].filter(tp => tp && tp.price).map(tp => {
     const reachable = tp.reachable !== false;
     return `<tr class="${reachable ? "" : "dead"}"><td>${tp.level || "TP"}</td>
       <td>${px(tp.price)}</td>
@@ -379,7 +380,7 @@ function renderSetup(s) {
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
     ${deltaLine(s)}
-    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}</div>
+    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${(s.watch_candidate?.quality_cap_reasons || []).some(r => String(r).includes("cost jast")) ? ` <span class="bias-warn">⚠️ cost jast</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}</div>
     <table>
       ${entry != null ? `<tr><td>Entry</td><td>${px(entry)}</td><td colspan="2">zone ${s.entry_zone ? s.entry_zone.map(px).join("–") : (s.zone ? px(s.zone.bottom) + "–" + px(s.zone.top) : "—")}</td></tr>` : ""}
       ${stop != null ? `<tr class="sl"><td>SL</td><td>${px(stop)}</td><td colspan="2"></td></tr>` : ""}
@@ -512,6 +513,7 @@ function renderEarlyWatch(d) {
       ${w.paper_actionable ? "· PAPER signal" : "· confirmation pending"}
       ${w.bias_warning ? `<span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}
       ${w.tp_warning ? `<span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}
+      ${(w.quality_cap_reasons || []).some(r => String(r).includes("cost jast")) ? `<span class="bias-warn">⚠️ cost jast</span>` : ""}
       ${w.zone_near ? `<span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}
       <br>Entry ${px(w.entry)} (zone ${w.entry_zone ? w.entry_zone.map(px).join("–") : "—"})
       · SL ${px(w.sl)} · TP1 ${tp(w.tp1)} · TP2 ${tp(w.tp2)} · TP3 ${tp(w.tp3)}

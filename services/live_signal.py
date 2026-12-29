@@ -251,9 +251,12 @@ def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
     label = "BEST" if score >= 6 else "WATCH" if score >= 3 else "WEAK"
     # BEST caps (display honesty only; score/gates/levels unchanged):
     # a candidate whose TP1 cannot be reached, that has neither a
-    # retest nor 5M confirmation, or that expires in under 30 minutes
+    # retest nor 5M confirmation, expires in under 30 minutes, or whose
+    # cost is 0.25R or more (fees eat the trade; research 2026-12-29)
     # must never be presented as the best pending-limit entry.
     cap_reasons = []
+    if cost_in_r is not None and cost_in_r >= 0.25:
+        cap_reasons.append("cost jast (0.25R+)")
     if not tp1_reachable:
         cap_reasons.append("TP1 reachable nahi")
     if "retest" in missing and any("WEAK_5M" in str(m) for m in missing):
