@@ -1,7 +1,7 @@
 # 📅 Daily SMC MTF Audit Report
 
 **Date (T-1, IST):** 2026-12-28 — trades that exited yesterday IST  
-**Generated:** 2026-12-29 17:27 IST via collect.py (GitHub Action)  
+**Generated:** 2026-12-29 18:52 IST via collect.py (GitHub Action)  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **Symbols audited:** 18 of 18  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
@@ -54,7 +54,7 @@ A relative edge is not enough for production. The strategy is **not considered p
 | ADA | 2 | 100.0% | n/a | 24.5 | -62.4 | +61.0 | 49.0 | 4/4 |
 | BANK | 1 | 100.0% | n/a | 86.0 | -38.5 | +62.5 | 86.0 | 4/4 |
 | SUI | 1 | 100.0% | n/a | 27.0 | -80.2 | +49.4 | 27.0 | 4/4 |
-| BCH | 1 | 100.0% | n/a | 18.0 | -72.3 | +50.5 | 18.0 | 3/3 |
+| BCH | 1 | 100.0% | n/a | 18.0 | -72.3 | +50.5 | 18.0 | 4/4 |
 | 1000PEPE | 2 | 0.0% | 0.0 | -50.0 | -67.6 | +48.7 | -100.0 | 3/4 |
 
 ---
