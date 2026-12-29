@@ -1,7 +1,7 @@
 # 📅 Daily SMC MTF Audit Report
 
 **Date (T-1, IST):** 2026-12-28 — trades that exited yesterday IST  
-**Generated:** 2026-12-29 13:23 IST via collect.py (GitHub Action)  
+**Generated:** 2026-12-29 17:27 IST via collect.py (GitHub Action)  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **Symbols audited:** 18 of 18  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
@@ -22,9 +22,9 @@
 
 ## Full-Window Out-of-Sample Pooled Edge (not T-1)
 - **Total Symbols Usable:** 18
-- **Pooled Edge (INR/trade, full OOS window):** 41.7
+- **Pooled Edge (INR/trade, full OOS window):** 41.9
 - **Standard Error:** 3.9
-- **Sigma (Z-Score):** 10.64
+- **Sigma (Z-Score):** 10.81
 - **Significant at 95%:** True
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
@@ -46,15 +46,15 @@ A relative edge is not enough for production. The strategy is **not considered p
 | Symbol | Trades (T-1) | Win% (T-1) | PF (T-1) | Expectancy (INR, T-1) | Random Mean (full OOS) | Edge (full OOS) | Net PnL (INR, T-1) | WF Folds (full OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | ETH | 2 | 50.0% | 1.02 | 0.5 | -48.0 | +58.8 | 1.0 | 4/4 |
-| SOL | 1 | 100.0% | n/a | 24.0 | -49.8 | +45.6 | 24.0 | 4/4 |
+| SOL | 1 | 100.0% | n/a | 24.0 | -47.5 | +45.0 | 24.0 | 4/4 |
 | XRP | 1 | 0.0% | 0.0 | -50.0 | -73.6 | +40.8 | -50.0 | 4/4 |
 | AVAX | 1 | 0.0% | 0.0 | -50.0 | -53.6 | +38.7 | -50.0 | 4/4 |
 | LINK | 1 | 0.0% | 0.0 | -50.0 | -69.9 | +55.7 | -50.0 | 4/4 |
 | DOGE | 1 | 0.0% | 0.0 | -50.0 | -88.5 | +48.4 | -50.0 | 4/4 |
 | ADA | 2 | 100.0% | n/a | 24.5 | -62.4 | +61.0 | 49.0 | 4/4 |
 | BANK | 1 | 100.0% | n/a | 86.0 | -38.5 | +62.5 | 86.0 | 4/4 |
-| SUI | 1 | 100.0% | n/a | 27.0 | -73.4 | +49.3 | 27.0 | 4/4 |
-| BCH | 1 | 100.0% | n/a | 18.0 | -72.3 | +50.5 | 18.0 | 4/4 |
+| SUI | 1 | 100.0% | n/a | 27.0 | -80.2 | +49.4 | 27.0 | 4/4 |
+| BCH | 1 | 100.0% | n/a | 18.0 | -72.3 | +50.5 | 18.0 | 3/3 |
 | 1000PEPE | 2 | 0.0% | 0.0 | -50.0 | -67.6 | +48.7 | -100.0 | 3/4 |
 
 ---
