@@ -1,7 +1,7 @@
 # 📅 Daily SMC MTF Audit Report
 
 **Date (T-1, IST):** 2026-12-29 — trades that exited yesterday IST  
-**Generated:** 2026-12-30 04:04 IST via collect.py (GitHub Action)  
+**Generated:** 2026-12-30 14:14 IST via collect.py (GitHub Action)  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **Symbols audited:** 19 of 19  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
@@ -22,9 +22,9 @@
 
 ## Full-Window Out-of-Sample Pooled Edge (not T-1)
 - **Total Symbols Usable:** 19
-- **Pooled Edge (INR/trade, full OOS window):** 42.0
+- **Pooled Edge (INR/trade, full OOS window):** 38.3
 - **Standard Error:** 3.7
-- **Sigma (Z-Score):** 11.24
+- **Sigma (Z-Score):** 10.48
 - **Significant at 95%:** True
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
@@ -45,15 +45,15 @@ A relative edge is not enough for production. The strategy is **not considered p
 ## Per-Symbol Performance Table (T-1 trades only)
 | Symbol | Trades (T-1) | Win% (T-1) | PF (T-1) | Expectancy (INR, T-1) | Random Mean (full OOS) | Edge (full OOS) | Net PnL (INR, T-1) | WF Folds (full OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| BTC | 1 | 100.0% | n/a | 16.0 | -62.0 | +40.3 | 16.0 | 4/4 |
-| SOL | 1 | 100.0% | n/a | 20.0 | -46.1 | +47.3 | 20.0 | 4/4 |
+| BTC | 1 | 100.0% | n/a | 16.0 | -61.9 | +36.8 | 16.0 | 4/4 |
+| SOL | 1 | 100.0% | n/a | 20.0 | -37.1 | +38.3 | 20.0 | 4/4 |
 | AVAX | 2 | 50.0% | 0.42 | -14.5 | -54.2 | +36.8 | -29.0 | 4/4 |
-| ADA | 1 | 100.0% | n/a | 29.0 | -53.6 | +57.6 | 29.0 | 4/4 |
-| DEXE | 1 | 0.0% | 0.0 | -50.0 | -60.8 | +35.4 | -50.0 | 4/4 |
+| ADA | 1 | 100.0% | n/a | 29.0 | -38.7 | +42.7 | 29.0 | 4/4 |
+| DEXE | 1 | 0.0% | 0.0 | -50.0 | -55.9 | +34.6 | -50.0 | 4/4 |
 | BANK | 1 | 100.0% | n/a | 56.0 | -38.5 | +62.5 | 56.0 | 4/4 |
-| BNB | 1 | 100.0% | n/a | 33.0 | -59.3 | +30.6 | 33.0 | 4/4 |
+| BNB | 1 | 100.0% | n/a | 33.0 | -55.7 | +28.8 | 33.0 | 4/4 |
 | HBAR | 1 | 0.0% | 0.0 | -50.0 | -64.4 | +57.5 | -50.0 | 4/4 |
-| LTC | 1 | 0.0% | 0.0 | -50.0 | -76.4 | +36.9 | -50.0 | 4/4 |
+| LTC | 1 | 0.0% | 0.0 | -50.0 | -75.7 | +42.0 | -50.0 | 4/4 |
 | DOT | 3 | 100.0% | n/a | 28.3 | -62.5 | +63.0 | 85.0 | 4/4 |
 | SKYAI | 1 | 0.0% | 0.0 | -50.0 | -95.9 | +45.9 | -50.0 | 4/4 |
 
