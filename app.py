@@ -47,7 +47,7 @@ import risk as R
 
 # Use the actual MTF signal engine, not the old temporary NO_TRADE stub in
 # services.signal_service (that file is the historical data collector CLI).
-from services.live_signal import build_signal
+from services.live_signal import build_signal, tp1_already_passed
 from services.live_delta import DELTA, delta_alignment
 from services.paper_risk import PaperRiskManager
 from services.report_service import (
@@ -571,6 +571,18 @@ def _with_live_price(res, symbol):
         wc["base_quality_score"] = base
         wc["delta"] = snap
         wc["delta_alignment"] = adj
+        # TP1 already passed (live price if fresh, else signal price):
+        # missed setup, cap BEST and warn — never a chase.
+        _px = res.get("live_price", wc.get("price"))
+        _tp1 = (wc.get("tp1") or {}).get("price")
+        if tp1_already_passed(wc.get("direction"), _px, _tp1):
+            wc["tp1_passed"] = True
+            reasons = list(wc.get("quality_cap_reasons") or [])
+            if not any("TP1 aadhi gela" in str(r) for r in reasons):
+                reasons.append("TP1 aadhi gela — chase nako")
+            wc["quality_cap_reasons"] = reasons
+            if wc.get("quality_label") == "BEST":
+                wc["quality_label"] = "WATCH"
         if adj:
             score = base + adj
             wc["quality_score"] = score

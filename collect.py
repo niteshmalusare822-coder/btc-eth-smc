@@ -26,6 +26,9 @@ ARM = "SMC_MTF"
 # explicitly, never whatever STRATEGY_PROFILE happens to be in env.
 AUDIT_PROFILE = "paper_measurable"
 MATCHED = "MATCHED_RANDOM_vs_SMC_MTF"
+# Observation-only symbols (unvalidated; SKYAI also HIGH RISK): audited
+# and shown separately, never pooled into T-1/OOS headline results.
+OBSERVATION_SYMBOLS = {"SKYAI", "XAU"}
 
 
 def resolve_symbols(requested=None):
@@ -139,10 +142,14 @@ def _t1_stats(trades):
 
 
 def pooled(rows):
-    usable = [r for r in rows
+    usable_all = [r for r in rows
               if r.get("trades") and r.get("random_std_expectancy")
               and r.get("expectancy_inr") is not None
               and r.get("random_mean_expectancy") is not None]
+    usable = [r for r in usable_all
+              if r.get("symbol") not in OBSERVATION_SYMBOLS]
+    observation = [r for r in rows
+                   if r.get("symbol") in OBSERVATION_SYMBOLS]
     if not usable:
         return {"symbols": 0, "note": "no symbol produced a comparable arm"}
 
@@ -178,17 +185,34 @@ def pooled(rows):
     loss_net = float(abs(net[net <= 0].sum())) if len(net) else 0.0
     pooled_pf = (win_net / loss_net) if loss_net > 0 else None
 
+    obs_tr = []
+    for r in observation:
+        obs_tr.extend(_t1_trades(r.get("_trades")))
+    obs_net = np.array([t["net_inr"] for t in obs_tr], dtype=float) \
+        if obs_tr else np.array([])
+    obs_wins = float(obs_net[obs_net > 0].sum()) if len(obs_net) else 0.0
+    obs_losses = float(abs(obs_net[obs_net <= 0].sum())) if len(obs_net) else 0.0
+    observation_t1 = {
+        "symbols": sorted(OBSERVATION_SYMBOLS),
+        "trades": len(obs_tr),
+        "net_inr": round(float(obs_net.sum()), 0) if len(obs_net) else 0,
+        "profit_factor": (round(obs_wins / obs_losses, 2)
+                          if obs_losses > 0 else None),
+    }
+
     if pooled_net <= 0:
         verdict = ("NO-GO — relative edge may be positive, but pooled net P&L is "
                    "not profitable after costs. Keep the strategy in research "
                    "and improve/validate the rules before deployment.")
     elif abs(z) < 1.96:
-        verdict = ("NOT DECIDABLE — the pooled edge is inside the noise band. "
-                   "More trades, not different rules.")
+        verdict = ("NOT DECIDABLE — T-1 net is positive but the pooled edge "
+                   "is inside the noise band; one day does not prove "
+                   "profitability. More trades, not different rules.")
     elif edge > 0:
-        verdict = ("POSITIVE AND PROFITABLE SO FAR — pooled net P&L is positive, "
-                   "but walk-forward and sensitivity confirmation are still "
-                   "required before calling this a robust edge.")
+        verdict = ("ONE-DAY POSITIVE — T-1 pooled net P&L is positive, but "
+                   "one day does not prove profitability; edge remains "
+                   "unproven until forward, walk-forward and sensitivity "
+                   "confirmation.")
     else:
         verdict = ("NO-GO — pooled edge is significantly negative versus the "
                    "matched-random baseline. Stop tuning and reconsider the "
@@ -210,6 +234,7 @@ def pooled(rows):
         "measured_arm": ARM,
         "matched_null": MATCHED,
         "long": _side(longs), "short": _side(shorts),
+        "observation_t1": observation_t1,
         "verdict": verdict,
     }
 
@@ -224,6 +249,7 @@ def update_markdown_report(pool, rows):
     risk_pct = params.get("risk_pct")
     risk_cap = (float(risk_pct) * Risk.CAPITAL_INR if risk_pct
                 else Risk.MAX_RISK_INR)
+    obs = pool.get('observation_t1') or {}
     md_content = f"""# 📅 Daily SMC MTF Audit Report
 
 **Date (T-1, IST):** {report_date} — trades that exited yesterday IST  
@@ -254,12 +280,19 @@ def update_markdown_report(pool, rows):
 - **Measured Arm:** {pool.get('measured_arm', ARM)}
 - **Matched Null:** {pool.get('matched_null', MATCHED)}
 
-## T-1 Day Results ({report_date} IST only)
+## T-1 Day Results ({report_date} IST only, core symbols — SKYAI/XAU excluded)
 - **Total Trades Pooled (T-1):** {pool.get('total_trades', 0)}
 - **Pooled Net PnL (INR, T-1):** {pool.get('pooled_net_inr', 0)}
 - **Pooled Profit Factor (T-1):** {pool.get('pooled_profit_factor', 'n/a')}
 - **Long (T-1):** {pool.get('long')}
 - **Short (T-1):** {pool.get('short')}
+
+## Observation-Only Symbols (T-1, not pooled — unvalidated)
+- **Symbols:** {", ".join(obs.get('symbols', []))}
+- **Trades (T-1):** {obs.get('trades', 0)}
+- **Net PnL (INR, T-1):** {obs.get('net_inr', 0)}
+- **Profit Factor (T-1):** {obs.get('profit_factor', 'n/a')}
+- SKYAI (HIGH RISK) and XAU (gold) are observation-only; their results never enter the pooled headline or verdict.
 
 ## Verdict
 > {pool.get('verdict', 'No verdict available')}
@@ -271,7 +304,7 @@ A relative edge is not enough for production. The strategy is **not considered p
 | Symbol | Trades (T-1) | Win% (T-1) | PF (T-1) | Expectancy (INR, T-1) | Random Mean (full OOS) | Edge (full OOS) | Net PnL (INR, T-1) | WF Folds (full OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 """
-    for r in rows:
+    for r in sorted(rows, key=lambda r: r.get("symbol") in OBSERVATION_SYMBOLS):
         if r.get("error") or not r.get("trades"):
             continue
         s = _t1_stats(_t1_trades(r.get("_trades")))
