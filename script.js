@@ -82,9 +82,9 @@ const CSS = `
 .ew-card b.dir-buy{color:#3fb950}.ew-card b.dir-sell{color:#ff7b72}
 .ew-card.zone-near{background:rgba(46,160,67,.12);border-left:3px solid #2ea043;padding-left:8px}
 .q-best{color:#3fb950;font-weight:700}.q-watch{color:#d29922;font-weight:700}.q-weak{color:#8b949e;font-weight:700}
-.bias-warn{color:#ff7b72;font-weight:700}.zone-near-tag{color:#3fb950;font-weight:700}
+.bias-warn{color:#ff7b72;font-weight:700}.cost-tag{color:#d29922;font-weight:700}.zone-near-tag{color:#3fb950;font-weight:700}
 .lbl{color:#8b949e;font-size:10px;text-transform:uppercase;margin:12px 0 4px}
-/* Simple mode: cost/risk/score/tier/reasons/diagnostics live in .more,
+/* Simple mode: cost number shows up front (user request); risk/score/tier/reasons/diagnostics live in .more,
  * hidden until the Details toggle adds body.show-details. The toggle
  * state is on <body>, so 30s re-renders never reset it (blink fix). */
 .more{display:none}
@@ -248,6 +248,14 @@ function qualityBadge(w) {
   if (!w || !w.quality_label) return "";
   return `<span class="q-${String(w.quality_label).toLowerCase()}">${w.quality_label}</span>`;
 }
+/* Cost number in simple mode, beside the cost-jast cap badge when capped.
+ * Display only: cost_in_r already computed by backend, no strategy change. */
+function costTag(costInR, capReasons) {
+  const jast = (capReasons || []).some(r => String(r).includes("cost jast"));
+  const num = (costInR != null && isFinite(Number(costInR)))
+    ? ` <span class="cost-tag">Cost ${Number(costInR).toFixed(2)}R</span>` : "";
+  return (jast ? ` <span class="bias-warn">⚠️ cost jast</span>` : "") + num;
+}
 function distanceExpiryLine(distancePct, expiresAt) {
   const dist = distancePct != null ? `Distance ${distancePct}%` : "";
   const exp = expiresAt ? `expires ${fmtIST(expiresAt)}` : "";
@@ -380,7 +388,7 @@ function renderSetup(s) {
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
     ${deltaLine(s)}
-    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.symbol === "SKYAI" || s.observation_only ? ` <span class="bias-warn">⚠️ HIGH RISK · unvalidated · observation only</span>` : ""}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp1_passed ? ` <span class="bias-warn">⚠️ TP1 aadhi gela — chase nako</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${(s.watch_candidate?.quality_cap_reasons || []).some(r => String(r).includes("cost jast")) ? ` <span class="bias-warn">⚠️ cost jast</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}</div>
+    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.symbol === "SKYAI" || s.observation_only ? ` <span class="bias-warn">⚠️ HIGH RISK · unvalidated · observation only</span>` : ""}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp1_passed ? ` <span class="bias-warn">⚠️ TP1 aadhi gela — chase nako</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${costTag(s.watch_candidate?.cost_in_r ?? s.cost_in_r, s.watch_candidate?.quality_cap_reasons)}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}</div>
     <table>
       ${entry != null ? `<tr><td>Entry</td><td>${px(entry)}</td><td colspan="2">zone ${s.entry_zone ? s.entry_zone.map(px).join("–") : (s.zone ? px(s.zone.bottom) + "–" + px(s.zone.top) : "—")}</td></tr>` : ""}
       ${stop != null ? `<tr class="sl"><td>SL</td><td>${px(stop)}</td><td colspan="2"></td></tr>` : ""}
@@ -417,7 +425,7 @@ function renderTicket(s) {
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
     ${deltaLine(s)}
-    <div class="simple-meta">${qualityBadge(s.watch_candidate)}</div>
+    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${costTag(s.cost_in_r ?? s.watch_candidate?.cost_in_r, s.watch_candidate?.quality_cap_reasons)}</div>
     ${warn}
     <table>
       <tr><td>Entry</td><td>${px(s.entry)}</td><td colspan="2">zone ${s.entry_zone ? s.entry_zone.map(px).join("–") : (s.zone ? px(s.zone.bottom) + "–" + px(s.zone.top) : "—")}</td></tr>
@@ -515,7 +523,7 @@ function renderEarlyWatch(d) {
       ${w.bias_warning ? `<span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}
       ${w.tp1_passed ? `<span class="bias-warn">⚠️ TP1 aadhi gela — chase nako</span>` : ""}
       ${w.tp_warning ? `<span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}
-      ${(w.quality_cap_reasons || []).some(r => String(r).includes("cost jast")) ? `<span class="bias-warn">⚠️ cost jast</span>` : ""}
+      ${costTag(w.cost_in_r, w.quality_cap_reasons)}
       ${w.zone_near ? `<span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}
       <br>Entry ${px(w.entry)} (zone ${w.entry_zone ? w.entry_zone.map(px).join("–") : "—"})
       · SL ${px(w.sl)} · TP1 ${tp(w.tp1)} · TP2 ${tp(w.tp2)} · TP3 ${tp(w.tp3)}
