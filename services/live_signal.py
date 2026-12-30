@@ -211,9 +211,28 @@ def _display_fields(setup, bias=None, blocker=None):
             "expires_at": expires.isoformat() if expires else None}
 
 
+def tp1_already_passed(direction, price, tp1_price):
+    """True when price is already at/beyond TP1 (direction-aware).
+
+    Display honesty only: the setup was missed, never a chase. BUY
+    passes TP1 upward, SELL passes it downward.
+    """
+    if price is None or tp1_price is None:
+        return False
+    try:
+        price, tp1_price = float(price), float(tp1_price)
+    except (TypeError, ValueError):
+        return False
+    if direction == "BUY":
+        return price >= tp1_price
+    if direction == "SELL":
+        return price <= tp1_price
+    return False
+
+
 def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
                    distance_pct, missing, tp1_reachable=True,
-                   minutes_to_expiry=None, symbol=None):
+                   minutes_to_expiry=None, symbol=None, tp1_passed=False):
     """Display-only entry quality ranking (no gate/strategy change).
 
     Scores how clean a candidate entry looks so the best pending-limit
@@ -265,6 +284,8 @@ def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
         cap_reasons.append("HIGH RISK observation only")
     if cost_in_r is not None and cost_in_r >= 0.25:
         cap_reasons.append("cost jast (0.25R+)")
+    if tp1_passed:
+        cap_reasons.append("TP1 aadhi gela — chase nako")
     if not tp1_reachable:
         cap_reasons.append("TP1 reachable nahi")
     if "retest" in missing and any("WEAK_5M" in str(m) for m in missing):
@@ -277,6 +298,7 @@ def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
             "bias_aligned": aligned, "bias_warning": against,
             "zone_near": bool(distance_pct is not None and distance_pct <= 0.2),
             "tp_warning": not tp1_reachable,
+            "tp1_passed": bool(tp1_passed),
             "quality_cap_reasons": cap_reasons,
             "quality_notes": notes}
 
@@ -316,6 +338,8 @@ def _watch_candidate(symbol, setup, bias, blocker, price, df5, df15, ctx, ts, pa
     cost_in_r = float(sizing.cost_in_r) if getattr(sizing, "cost_in_r", None) else None
     tp1 = tps[0] if tps else None
     tp1_reachable = bool(tp1 and tp1.get("reachable"))
+    tp1_passed = tp1_already_passed(direction, price,
+                                    tp1.get("price") if tp1 else None)
     minutes_to_expiry = ((expires - now).total_seconds() / 60
                          if expires else None)
     quality = _entry_quality(direction, bias, getattr(setup, "context_score", None),
@@ -323,7 +347,7 @@ def _watch_candidate(symbol, setup, bias, blocker, price, df5, df15, ctx, ts, pa
                              distance_pct, disp["missing"],
                              tp1_reachable=tp1_reachable,
                              minutes_to_expiry=minutes_to_expiry,
-                             symbol=symbol)
+                             symbol=symbol, tp1_passed=tp1_passed)
     return {
         "symbol": symbol, "direction": direction, "side": side,
         "entry": entry, "entry_zone": [float(setup.zone_bottom), float(setup.zone_top)],

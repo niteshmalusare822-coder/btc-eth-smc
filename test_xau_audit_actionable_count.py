@@ -51,4 +51,4 @@ def test_frontend_header_shows_both_counts():
     js = open(os.path.join(here, "script.js")).read()
     assert "paper_actionable_now" in js and "paper_actionable_other" in js
     assert "paper signals ata" in js and "expiring/lamb/weak" in js
-    assert "script.js?v=31" in open(os.path.join(here, "index.html")).read()
+    assert "script.js?v=32" in open(os.path.join(here, "index.html")).read()
