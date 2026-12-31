@@ -7,7 +7,7 @@ HTML = (ROOT / "index.html").read_text()
 
 
 def test_cache_bust_v29():
-    assert "script.js?v=34" in HTML
+    assert "script.js?v=35" in HTML
 
 
 def test_details_hidden_by_default_and_toggle():
@@ -28,8 +28,8 @@ def test_early_watch_simple_then_details():
     # Hidden part: score, tier, quality score, cost, reasons, missing
     for token in ("score", "tier", "quality score", "cost", "reasons", "missing"):
         assert token in more, token
-    # cost value hidden; only the "cost jast" cap warning shows
-    assert "cost_in_r" not in simple and "cost jast" in simple
+    # cost value and cost badge hidden in simple mode (user: entry/TP/SL only)
+    assert "cost_in_r" not in simple and "cost jast" not in simple
 
 
 def test_setup_card_simple_then_details():
