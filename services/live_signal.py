@@ -431,6 +431,32 @@ def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str, watch_ctx
     }
 
 
+def bos_levels(df15, swings, ts):
+    """Last confirmed 15m swing high/low available at ts (display only).
+
+    Same close-time availability as structure_targets_at: a swing is
+    knowable only at its confirmation bar's close. Used solely for
+    the BOS FORMING shadow label; never a gate or level change.
+    """
+    high = low = None
+    try:
+        ts = pd.Timestamp(ts)
+        ts_arr = pd.to_datetime(df15["ts"]).to_numpy()
+    except Exception:
+        return {"swing_high": None, "swing_low": None}
+    for sw in swings or []:
+        idx = getattr(sw, "confirmed_idx", None)
+        if idx is None or idx < 0 or idx >= len(ts_arr):
+            continue
+        if pd.Timestamp(ts_arr[int(idx)]) + pd.Timedelta(minutes=15) > ts:
+            continue
+        if sw.kind == "high":
+            high = float(sw.price)
+        elif sw.kind == "low":
+            low = float(sw.price)
+    return {"swing_high": high, "swing_low": low}
+
+
 def build_signal(symbol: str, profile: str | None = None) -> dict:
     """Build a causal setup from closed candles; never claim an order fill."""
     symbol = str(symbol).upper()
@@ -485,6 +511,7 @@ def build_signal(symbol: str, profile: str | None = None) -> dict:
     base["nearest_poi"] = M.nearest_poi(ctx["setups"], last_closed, _side,
                                         float(df5["close"].iat[i]))
     base["watchlist"] = base["nearest_poi"]  # near-miss + missing condition
+    base["bos_levels"] = bos_levels(df15, ctx.get("swings_15m", []), last_closed)
     # A gate may block the trade, but still return active POI metadata for UI.
     # This is display-only; action remains NO_TRADE and no order is submitted.
     if action not in ("BUY", "SELL") or setup is None:

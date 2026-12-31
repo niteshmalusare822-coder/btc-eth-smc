@@ -32,4 +32,4 @@ def test_frontend_badge_and_cache_bust():
     assert "confirm hotanach mitigated — kadhich live navhta" in JS
     assert "zone tutla — setup mitigated" in JS
     assert "mitigatedBadge(s)" in JS
-    assert "script.js?v=33" in HTML
+    assert "script.js?v=34" in HTML

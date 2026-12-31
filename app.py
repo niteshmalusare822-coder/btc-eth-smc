@@ -49,6 +49,7 @@ import risk as R
 # services.signal_service (that file is the historical data collector CLI).
 from services.live_signal import build_signal, tp1_already_passed
 from services.live_delta import DELTA, delta_alignment
+from services.live_candles import FORMING, TIMEFRAMES as FORMING_TFS, bos_forming
 from services.paper_risk import PaperRiskManager
 from services.report_service import (
     build_report,
@@ -315,7 +316,7 @@ def actionable_breakdown(rows, served_at):
         is_expiring = bool(exp and exp.timestamp() - served_at < 1800)
         dist = wc.get("distance_pct")
         is_distant = bool(dist is not None and dist > 0.5)
-        is_weak = wc.get("quality_label") == "WEAK"
+        is_weak = wc.get("quality_label") == "WEAK" or bool(wc.get("tp1_passed"))
         expiring += is_expiring; distant += is_distant; weak += is_weak
         if is_expiring or is_distant or is_weak:
             other += 1
@@ -404,6 +405,10 @@ def _live_ws_worker():
         print(">>> LIVE_WS connected, joining channels", flush=True)
         for pair in PAIR_WS.values():
             sio.emit("join", {"channelName": f"{pair}@trades-futures"})
+            # Forming candles (shadow display only; probe-verified
+            # 31 Dec 2026: {pair}_{tf}-futures, is_closed=false).
+            for tf in FORMING_TFS:
+                sio.emit("join", {"channelName": f"{pair}_{tf}-futures"})
 
     @sio.event
     def disconnect():
@@ -456,6 +461,10 @@ def _live_ws_worker():
                          trade.get("m", trade.get("is_maker")), ts=now)
         except Exception:
             pass
+        try:
+            FORMING.record_trade(sym, price, now=now)
+        except Exception:
+            pass
 
         with LIVE_WS_LOCK:
             # LIVE PRICE
@@ -482,6 +491,21 @@ def _live_ws_worker():
 
             if len(bars) > 20:
                 del bars[:-20]
+
+    @sio.on("candlestick")
+    def on_candlestick(response):
+        # Shadow only: forming candle never feeds gates/BEST/paper.
+        try:
+            payload = json.loads(response["data"])
+            rows = payload.get("data") or []
+            tf = payload.get("i")
+            for row in rows if isinstance(rows, list) else []:
+                pair = row.get("pair")
+                sym = next((x for x, pp in PAIR_WS.items() if pp == pair), None)
+                if sym:
+                    FORMING.record_candlestick(sym, tf or row.get("duration"), row)
+        except Exception:
+            pass  # fail-safe: shadow degrades, signals unaffected
 
     print(">>> LIVE_WS worker thread starting", flush=True)
     backoff = 5
@@ -594,6 +618,22 @@ def _with_live_price(res, symbol):
                 "delta sobat (unvalidated)" if adj > 0
                 else "delta viruddha (unvalidated)"]
         res["watch_candidate"] = wc
+    # BOS FORMING shadow (display only, repaint risk): forming 15m
+    # candle beyond last confirmed swing level. Never BEST/paper.
+    try:
+        forming = FORMING.snapshot(symbol)
+        levels = res.get("bos_levels") or {}
+        bos = bos_forming(forming.get("15m"), levels.get("swing_high"),
+                          levels.get("swing_low"))
+        res["forming_candles"] = forming
+        res["bos_forming"] = bos
+        if bos.get("forming"):
+            FORMING.log_forming(symbol, bos)
+        wc2 = res.get("watch_candidate")
+        if isinstance(wc2, dict) and wc2.get("direction"):
+            FORMING.mark_converted(symbol, wc2["direction"])
+    except Exception:
+        res["bos_forming"] = {"forming": False, "shadow_only": True}
     return res
 
 
@@ -752,8 +792,14 @@ def signals():
                         "paper_actionable": False,
                         "freshness_reason": "signal computation failed; not a NO TRADE decision"})
     watch_candidates = []
+    tp1_passed_hidden = 0
     for r in out:
         wc = r.get("watch_candidate")
+        if wc and wc.get("tp1_passed"):
+            # Missed setup: removed from actionable Early WATCH display
+            # (card keeps the chase-nako warning). Display only.
+            tp1_passed_hidden += 1
+            continue
         if wc and r.get("freshness_state") in ("FRESH_SIGNAL", "FRESH_NO_TRADE"):
             watch_candidates.append({**wc, "freshness_state": r.get("freshness_state"),
                 "paper_actionable": bool(r.get("paper_actionable")),
@@ -774,6 +820,10 @@ def signals():
                     "data_asof_newest": asofs[-1] if asofs else None,
                     "results": out,
                     "watch_candidates": watch_candidates,
+                    "tp1_passed_hidden": tp1_passed_hidden,
+                    "bos_forming": [r["symbol"] for r in out
+                                    if (r.get("bos_forming") or {}).get("forming")],
+                    "bos_forming_log": FORMING.log_summary(),
                     "fresh_count": counts["FRESH_SIGNAL"] + counts["FRESH_NO_TRADE"],
                     "stale_count": counts["STALE"],
                     "expired_count": counts["EXPIRED"],
