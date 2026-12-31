@@ -1,7 +1,7 @@
 # 📅 Daily SMC MTF Audit Report
 
 **Date (T-1, IST):** 2026-12-30 — trades that exited yesterday IST  
-**Generated:** 2026-12-31 14:16 IST via collect.py (GitHub Action)  
+**Generated:** 2026-12-31 18:10 IST via collect.py (GitHub Action)  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **Symbols audited:** 19 of 19  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
@@ -24,7 +24,7 @@
 - **Total Symbols Usable:** 17
 - **Pooled Edge (INR/trade, full OOS window):** 42.4
 - **Standard Error:** 4.0
-- **Sigma (Z-Score):** 10.7
+- **Sigma (Z-Score):** 10.64
 - **Significant at 95%:** True
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
@@ -57,7 +57,7 @@ A relative edge is not enough for production. The strategy is **not considered p
 | XRP | 1 | 0.0% | 0.0 | -50.0 | -66.4 | +33.6 | -50.0 | 4/4 |
 | DOGE | 2 | 50.0% | 0.6 | -10.0 | -76.6 | +47.9 | -20.0 | 4/4 |
 | ADA | 1 | 100.0% | n/a | 33.0 | -36.1 | +50.9 | 33.0 | 4/4 |
-| HBAR | 2 | 100.0% | n/a | 18.5 | -58.7 | +59.6 | 37.0 | 4/4 |
+| HBAR | 2 | 100.0% | n/a | 18.5 | -56.7 | +57.6 | 37.0 | 4/4 |
 | LTC | 1 | 100.0% | n/a | 13.0 | -70.0 | +40.7 | 13.0 | 4/4 |
 | 1000PEPE | 2 | 100.0% | n/a | 26.0 | -61.1 | +53.0 | 52.0 | 4/4 |
 

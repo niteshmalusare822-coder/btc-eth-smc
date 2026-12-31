@@ -1,7 +1,7 @@
 # Missed Trade Audit (generated with AUDIT_ENHANCEMENTS.md)
 
 **Date (T-1, IST):** 2026-12-30  
-**Generated:** 2026-12-31 14:20 IST via audit_missed.py  
+**Generated:** 2026-12-31 18:14 IST via audit_missed.py  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **TP ladder (R):** [1.0, 1.5, 2.0] · **Risk:** 0.50% of capital  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
