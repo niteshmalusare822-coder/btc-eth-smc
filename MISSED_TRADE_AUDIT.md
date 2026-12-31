@@ -1,7 +1,7 @@
 # Missed Trade Audit (generated with AUDIT_ENHANCEMENTS.md)
 
 **Date (T-1, IST):** 2026-12-30  
-**Generated:** 2026-12-31 10:23 IST via audit_missed.py  
+**Generated:** 2026-12-31 11:28 IST via audit_missed.py  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **TP ladder (R):** [1.0, 1.5, 2.0] · **Risk:** 0.50% of capital  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
@@ -10,16 +10,16 @@
 
 ```text
 A) Unique setups by final outcome (what actually happened to each setup)
-      41  NO_REACHABLE_TARGETS
-      23  ALERT
+      40  NO_REACHABLE_TARGETS
+      24  ALERT
        1  COST_GATE
 
 B) 5M bars by first blocking gate (time spent blocked, not trade count)
     2643  SETUP_EXPIRED
     1390  WEAK_5M_CONFIRMATION
      945  SETUP_MITIGATED
-     274  NO_REACHABLE_TARGETS
-     121  ALERT
+     273  NO_REACHABLE_TARGETS
+     122  ALERT
       87  LOW_CONTEXT_SCORE
        6  COST_GATE
        3  INVALIDATED
@@ -27,7 +27,7 @@ B) 5M bars by first blocking gate (time spent blocked, not trade count)
 
 D) Where to look (report only, nothing here is applied automatically)
 
-   NO_REACHABLE_TARGETS  (41)
+   NO_REACHABLE_TARGETS  (40)
       file : risk.py
       where: _rupee_targets() (risk.py:386), TP_R_LADDER default (risk.py:70) overridden by profile tp_r_ladder; structure_limit from services/live_signal.py:233/374 and backtest.py:418
       find : grep -n "TP_R_LADDER\|structure_limit\|def _rupee_targets" risk.py services/live_signal.py backtest.py
