@@ -413,7 +413,7 @@ function renderSetup(s) {
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
     ${deltaLine(s)}
-    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.symbol === "SKYAI" || s.observation_only ? ` <span class="bias-warn">⚠️ HIGH RISK · unvalidated · observation only</span>` : ""}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp1_passed ? ` <span class="bias-warn">⚠️ TP1 aadhi gela — chase nako</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${(s.watch_candidate?.quality_cap_reasons || []).some(r => String(r).includes("cost jast")) ? ` <span class="bias-warn">⚠️ cost jast</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}${mitigatedBadge(s)}${bosBadge(s)}</div>
+    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.symbol === "SKYAI" || s.observation_only ? ` <span class="bias-warn">⚠️ HIGH RISK · unvalidated · observation only</span>` : ""}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp1_passed ? ` <span class="bias-warn">⚠️ TP1 aadhi gela — chase nako</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}${mitigatedBadge(s)}${bosBadge(s)}</div>
     ${s.watch_candidate?.tp1_passed ? `<div class="why">TP1 aadhi gela — setup missed, entry/SL/TP actionable display madhun kadhle. Chase nako, navin setup chi vaat bagh.</div>` : `<table>
       ${entry != null ? `<tr><td>Entry</td><td>${px(entry)}</td><td colspan="2">zone ${s.entry_zone ? s.entry_zone.map(px).join("–") : (s.zone ? px(s.zone.bottom) + "–" + px(s.zone.top) : "—")}</td></tr>` : ""}
       ${stop != null ? `<tr class="sl"><td>SL</td><td>${px(stop)}</td><td colspan="2"></td></tr>` : ""}
@@ -548,7 +548,6 @@ function renderEarlyWatch(d) {
       ${w.bias_warning ? `<span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}
       ${w.tp1_passed ? `<span class="bias-warn">⚠️ TP1 aadhi gela — chase nako</span>` : ""}
       ${w.tp_warning ? `<span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}
-      ${(w.quality_cap_reasons || []).some(r => String(r).includes("cost jast")) ? `<span class="bias-warn">⚠️ cost jast</span>` : ""}
       ${w.zone_near ? `<span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}
       <br>Entry ${px(w.entry)} (zone ${w.entry_zone ? w.entry_zone.map(px).join("–") : "—"})
       · SL ${px(w.sl)} · TP1 ${tp(w.tp1)} · TP2 ${tp(w.tp2)} · TP3 ${tp(w.tp3)}

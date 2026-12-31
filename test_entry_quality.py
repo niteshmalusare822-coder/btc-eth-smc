@@ -22,7 +22,7 @@ def test_frontend_and_sort():
     js = (ROOT / "script.js").read_text()
     app = (ROOT / "app.py").read_text()
     html = (ROOT / "index.html").read_text()
-    assert "script.js?v=34" in html
+    assert "script.js?v=35" in html
     assert "quality_label" in js and "bias viruddha" in js and "zone jawal" in js
     assert "zone-near" in js and "setHtmlIfChanged(el" in js
     assert 'w.get("quality_score")' in app
@@ -58,20 +58,19 @@ def test_tp_warning_frontend_and_ranking():
     assert "_label_rank" in app
 
 
-def test_cost_at_or_above_025_caps_best():
-    # ADA/HBAR-like live case: high score but cost 0.40R/0.48R showed
-    # BEST; research: cost >=0.4R loses per trade, <0.25R break-even.
-    for cost in (0.25, 0.40, 0.48):
+def test_cost_no_longer_caps_best():
+    # Owner decision 2026-12-31: cost cap removed. BEST may be high cost.
+    for cost in (0.25, 0.40, 0.48, 0.90):
         q = LS._entry_quality("SELL", "BEARISH", 4.0, 1, cost, 0.1, [],
                               tp1_reachable=True, minutes_to_expiry=120)
-        assert q["quality_score"] >= 6  # score unchanged
-        assert q["quality_label"] == "WATCH"
-        assert any("cost jast" in r for r in q["quality_cap_reasons"])
-    q = LS._entry_quality("SELL", "BEARISH", 4.0, 1, 0.24, 0.1, [],
-                          tp1_reachable=True, minutes_to_expiry=120)
-    assert q["quality_label"] == "BEST"
+        assert q["quality_label"] == "BEST", cost
+        assert not any("cost" in r for r in q["quality_cap_reasons"])
+    # Other caps still apply even with low cost
+    q = LS._entry_quality("SELL", "BEARISH", 4.0, 1, 0.10, 0.1, [],
+                          tp1_reachable=False, minutes_to_expiry=120)
+    assert q["quality_label"] == "WATCH"
 
-def test_blocked_card_tp_fallback_and_cost_badge_frontend():
+def test_blocked_card_tp_fallback_and_no_cost_badge_frontend():
     js = (ROOT / "script.js").read_text()
     assert "wcTps.tp1" in js and "wcTps.tp3" in js  # blocked TP rows
-    assert "cost jast" in js
+    assert "cost jast" not in js  # badge hidden simple mode; backend cap removed

@@ -276,11 +276,9 @@ def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
         score += 2; notes.append("tier 1")
     elif poi_tier == 2:
         score += 1
-    if cost_in_r is not None:
-        if cost_in_r <= 0.3:
-            score += 1; notes.append("cost kami")
-        elif cost_in_r > 0.5:
-            score -= 1; notes.append("cost jast")
+    # Cost/fees intentionally do not affect quality score or BEST label
+    # (owner decision 2026-12-31: entry/TP/SL only). cost_in_r is still
+    # computed for Details diagnostics and the MAX_COST tradeable gate.
     if distance_pct is not None:
         if distance_pct <= 0.5:
             score += 1; notes.append("zone jawal")
@@ -293,14 +291,13 @@ def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
     label = "BEST" if score >= 6 else "WATCH" if score >= 3 else "WEAK"
     # BEST caps (display honesty only; score/gates/levels unchanged):
     # a candidate whose TP1 cannot be reached, that has neither a
-    # retest nor 5M confirmation, expires in under 30 minutes, or whose
-    # cost is 0.25R or more (fees eat the trade; research 2026-12-29)
+    # retest nor 5M confirmation, or expires in under 30 minutes
     # must never be presented as the best pending-limit entry.
+    # Cost cap removed 2026-12-31 by owner decision: BEST may now have
+    # high cost/fees; other caps unchanged.
     cap_reasons = []
     if symbol in OBSERVATION_ONLY_SYMBOLS:
         cap_reasons.append("HIGH RISK observation only")
-    if cost_in_r is not None and cost_in_r >= 0.25:
-        cap_reasons.append("cost jast (0.25R+)")
     if tp1_passed:
         cap_reasons.append("TP1 aadhi gela — chase nako")
     if not tp1_reachable:
