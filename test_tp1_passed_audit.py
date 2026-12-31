@@ -25,7 +25,7 @@ def test_badge_and_cache_bust():
     js = open(os.path.join(ROOT, "script.js")).read()
     html = open(os.path.join(ROOT, "index.html")).read()
     assert "TP1 aadhi gela — chase nako" in js
-    assert "script.js?v=32" in html
+    assert "script.js?v=33" in html
 
 def _row(sym, net):
     yesterday = (datetime.now(collect.IST) - timedelta(days=1)).date()

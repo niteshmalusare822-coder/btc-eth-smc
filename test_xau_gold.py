@@ -12,7 +12,7 @@ def test_xau_is_18th_symbol_everywhere():
     js = (ROOT / "script.js").read_text()
     html = (ROOT / "index.html").read_text()
     assert '"XAU"' in js and 'id="xau-content"' in html
-    assert "XAU/USDT · GOLD" in html and "script.js?v=32" in html
+    assert "XAU/USDT · GOLD" in html and "script.js?v=33" in html
     # audit generators union with PAIR_MAP, so XAU is included even
     # when the workflow passes a stale explicit symbol list
     assert "resolve_symbols" in (ROOT / "audit_missed.py").read_text()
