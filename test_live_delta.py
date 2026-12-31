@@ -54,4 +54,4 @@ def test_app_wires_delta_without_gate_and_frontend_shows_it():
     assert "quality_cap_reasons" in app  # caps still respected
     assert "deltaLine" in js and "unvalidated" in js
     assert "buyers strong" in (ROOT / "services/live_delta.py").read_text()
-    assert "script.js?v=32" in html
+    assert "script.js?v=33" in html

@@ -1139,6 +1139,9 @@ def nearest_poi(setups, ts, side, price):
             "distance_pct": round(abs(float(s.entry_level) - float(price)) / float(price) * 100, 3),
             "context_score": getattr(s, "context_score", None),
             "state": state, "missing": missing,
+            "mitigated_kind": (None if s.dead_ts is None else
+                               "never_live" if s.dead_ts <= s.confirmed_ts
+                               else "zone_broken"),
             "actionable_poi": bool(getattr(s, "actionable_poi", True))}
 
 BLOCKERS = {

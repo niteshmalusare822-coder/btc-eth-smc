@@ -137,6 +137,22 @@ def _as_utc(value) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def mitigated_kind(setup):
+    """Display only: how a mitigated setup died.
+
+    "never_live" — dead_ts <= confirmed_ts: mitigated at/before the
+    confirmation instant, so under the half-open convention it was
+    never live for even one bar. "zone_broken" — dead after
+    confirmation: it was live, then price broke the zone. None when
+    the setup has no death timestamp. Never affects gates/action.
+    """
+    dead = _as_utc(getattr(setup, "dead_ts", None))
+    confirmed = _as_utc(getattr(setup, "confirmed_ts", None))
+    if dead is None or confirmed is None:
+        return None
+    return "never_live" if dead <= confirmed else "zone_broken"
+
+
 def _setup_fields(setup, entry: float, stop: float) -> dict:
     mode = getattr(setup, "entry_mode", "50")
     side = getattr(setup, "side", None)
@@ -162,6 +178,7 @@ def _setup_fields(setup, entry: float, stop: float) -> dict:
         "setup_confirmed_ts": str(setup.confirmed_ts),
         "setup_expires_ts": str(setup.expires_ts),
         "setup_state": getattr(setup, "state", None),
+        "mitigated_kind": mitigated_kind(setup),
         "poi_tier": getattr(setup, "poi_tier", None),
         "actionable_poi": bool(getattr(setup, "actionable_poi", True)),
         "context_score": getattr(setup, "context_score", None),

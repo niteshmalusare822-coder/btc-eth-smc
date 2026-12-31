@@ -280,6 +280,18 @@ function nearestPoiSimple(s) {
   if (!n) return `<div class="why">Ata entry setup nahi.</div>`;
   return `<div class="simple-meta">Nearest zone ${px(n.zone_bottom)}–${px(n.zone_top)} · entry ${px(n.entry)} · ${n.distance_pct ?? "—"}% lamb</div>`;
 }
+
+/* Mitigated distinction (display only): never_live = confirm hotanach
+   mitigated, kadhich live navhta; zone_broken = live hota, mag zone tutla. */
+function mitigatedBadge(s) {
+  if (!s || (s.setup_state || s.nearest_poi?.state) !== "SETUP_MITIGATED") return "";
+  const kind = s.mitigated_kind || s.nearest_poi?.mitigated_kind;
+  if (kind === "never_live")
+    return ` <span class="bias-warn">⚠️ confirm hotanach mitigated — kadhich live navhta</span>`;
+  if (kind === "zone_broken")
+    return ` <span class="bias-warn">⚠️ zone tutla — setup mitigated</span>`;
+  return ` <span class="bias-warn">⚠️ setup mitigated</span>`;
+}
 function renderFlat(s) {
   const bias = s.htf_bias_1h || "—";
   const trig = s.trigger_5m || "none";
@@ -310,6 +322,7 @@ function renderFlat(s) {
     ${livePxLine(s)}
     ${deltaLine(s)}
     ${nearestPoiSimple(s)}
+    ${mitigatedBadge(s) ? `<div class="simple-meta">${mitigatedBadge(s)}</div>` : ""}
     ${distanceExpiryLine(null, s.expires_at)}
     <div class="more">
       <div class="chips">
@@ -380,7 +393,7 @@ function renderSetup(s) {
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
     ${deltaLine(s)}
-    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.symbol === "SKYAI" || s.observation_only ? ` <span class="bias-warn">⚠️ HIGH RISK · unvalidated · observation only</span>` : ""}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp1_passed ? ` <span class="bias-warn">⚠️ TP1 aadhi gela — chase nako</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${(s.watch_candidate?.quality_cap_reasons || []).some(r => String(r).includes("cost jast")) ? ` <span class="bias-warn">⚠️ cost jast</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}</div>
+    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.symbol === "SKYAI" || s.observation_only ? ` <span class="bias-warn">⚠️ HIGH RISK · unvalidated · observation only</span>` : ""}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp1_passed ? ` <span class="bias-warn">⚠️ TP1 aadhi gela — chase nako</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${(s.watch_candidate?.quality_cap_reasons || []).some(r => String(r).includes("cost jast")) ? ` <span class="bias-warn">⚠️ cost jast</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}${mitigatedBadge(s)}</div>
     <table>
       ${entry != null ? `<tr><td>Entry</td><td>${px(entry)}</td><td colspan="2">zone ${s.entry_zone ? s.entry_zone.map(px).join("–") : (s.zone ? px(s.zone.bottom) + "–" + px(s.zone.top) : "—")}</td></tr>` : ""}
       ${stop != null ? `<tr class="sl"><td>SL</td><td>${px(stop)}</td><td colspan="2"></td></tr>` : ""}
