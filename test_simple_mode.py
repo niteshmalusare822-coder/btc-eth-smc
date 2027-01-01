@@ -7,14 +7,14 @@ HTML = (ROOT / "index.html").read_text()
 
 
 def test_cache_bust_v29():
-    assert "script.js?v=36" in HTML
+    assert "script.js?v=37" in HTML
 
 
 def test_details_hidden_by_default_and_toggle():
     assert ".more{display:none}" in JS
     assert "body.show-details .more{display:block}" in JS
     assert "injectDetailsToggle" in JS
-    assert "Details dakhav" in JS and "Details lapav" in JS
+    assert "Show details" in JS and "Hide details" in JS
     assert 'aria-pressed' in JS
 
 
@@ -52,6 +52,6 @@ def test_ticket_risk_hidden_behind_details():
 
 
 def test_freshness_and_blink_fix_preserved():
-    assert "paper signals ata" in JS and "expiring/lamb/weak" in JS
+    assert "paper signals now" in JS and "expiring/far/weak" in JS
     assert "structureSignature" in JS and "replaceChildren" in JS
     assert "freshnessBanner" in JS

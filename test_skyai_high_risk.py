@@ -20,7 +20,7 @@ def test_skyai_is_19th_symbol_everywhere():
     assert '"SKYAI"' in js and 'id="skyai-content"' in html
     assert "SKYAI/USDT" in html and "HIGH RISK" in html
     assert "HIGH RISK" in js and "observation only" in js
-    assert "script.js?v=36" in html
+    assert "script.js?v=37" in html
     # audit generators union with PAIR_MAP, so SKYAI is included even
     # when the workflow passes a stale explicit symbol list
     assert "SKYAI" in collect.resolve_symbols(["BTC", "ETH"])

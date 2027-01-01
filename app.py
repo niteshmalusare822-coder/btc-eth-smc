@@ -602,8 +602,8 @@ def _with_live_price(res, symbol):
         if tp1_already_passed(wc.get("direction"), _px, _tp1):
             wc["tp1_passed"] = True
             reasons = list(wc.get("quality_cap_reasons") or [])
-            if not any("TP1 aadhi gela" in str(r) for r in reasons):
-                reasons.append("TP1 aadhi gela — chase nako")
+            if not any("TP1 already passed" in str(r) for r in reasons):
+                reasons.append("TP1 already passed — do not chase")
             wc["quality_cap_reasons"] = reasons
             if wc.get("quality_label") == "BEST":
                 wc["quality_label"] = "WATCH"
@@ -615,8 +615,8 @@ def _with_live_price(res, symbol):
                 label = "WATCH"
             wc["quality_label"] = label
             wc["quality_notes"] = list(wc.get("quality_notes") or []) + [
-                "delta sobat (unvalidated)" if adj > 0
-                else "delta viruddha (unvalidated)"]
+                "with delta (unvalidated)" if adj > 0
+                else "against delta (unvalidated)"]
         res["watch_candidate"] = wc
     # BOS FORMING shadow (display only, repaint risk): forming 15m
     # candle beyond last confirmed swing level. Never BEST/paper.
@@ -802,7 +802,7 @@ def signals():
         wc = r.get("watch_candidate")
         if wc and wc.get("tp1_passed"):
             # Missed setup: removed from actionable Early WATCH display
-            # (card keeps the chase-nako warning). Display only.
+            # (card keeps the do-not-chase warning). Display only.
             tp1_passed_hidden += 1
             continue
         if wc and r.get("freshness_state") in ("FRESH_SIGNAL", "FRESH_NO_TRADE"):

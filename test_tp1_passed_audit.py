@@ -17,15 +17,15 @@ def test_tp1_passed_caps_best():
     q = _entry_quality("SELL", "BEARISH", 4, 1, 0.1, 0.1, [],
                        tp1_passed=True)
     assert q["quality_label"] == "WATCH" and q["tp1_passed"]
-    assert any("TP1 aadhi gela" in r for r in q["quality_cap_reasons"])
+    assert any("TP1 already passed" in r for r in q["quality_cap_reasons"])
     q2 = _entry_quality("SELL", "BEARISH", 4, 1, 0.1, 0.1, [])
     assert q2["quality_label"] == "BEST" and not q2["tp1_passed"]
 
 def test_badge_and_cache_bust():
     js = open(os.path.join(ROOT, "script.js")).read()
     html = open(os.path.join(ROOT, "index.html")).read()
-    assert "TP1 aadhi gela — chase nako" in js
-    assert "script.js?v=36" in html
+    assert "TP1 already passed — do not chase" in js
+    assert "script.js?v=37" in html
 
 def _row(sym, net):
     yesterday = (datetime.now(collect.IST) - timedelta(days=1)).date()

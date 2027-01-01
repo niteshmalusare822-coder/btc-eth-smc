@@ -241,7 +241,7 @@ function deltaDetails(s) {
   const d = s && s.delta;
   if (!d || !d.available) return "";
   const align = s.delta_alignment
-    ? ` · delta ${s.delta_alignment > 0 ? "sobat +1" : "viruddha −1"}` : "";
+    ? ` · delta ${s.delta_alignment > 0 ? "with +1" : "against −1"}` : "";
   return `Delta cumulative ${d.cumulative_delta}${align}`;
 }
 function qualityBadge(w) {
@@ -277,27 +277,27 @@ function nearestPoiLine(s) {
 }
 function nearestPoiSimple(s) {
   const n = s.nearest_poi || s.watchlist;
-  if (!n) return `<div class="why">Ata entry setup nahi.</div>`;
-  return `<div class="simple-meta">Nearest zone ${px(n.zone_bottom)}–${px(n.zone_top)} · entry ${px(n.entry)} · ${n.distance_pct ?? "—"}% lamb</div>`;
+  if (!n) return `<div class="why">No entry setup right now.</div>`;
+  return `<div class="simple-meta">Nearest zone ${px(n.zone_bottom)}–${px(n.zone_top)} · entry ${px(n.entry)} · ${n.distance_pct ?? "—"}% away</div>`;
 }
 
-/* Mitigated distinction (display only): never_live = confirm hotanach
-   mitigated, kadhich live navhta; zone_broken = live hota, mag zone tutla. */
+/* Mitigated distinction (display only): never_live = mitigated at confirmation,
+   never went live; zone_broken = was live, then the zone broke. */
 function mitigatedBadge(s) {
   if (!s || (s.setup_state || s.nearest_poi?.state) !== "SETUP_MITIGATED") return "";
   const kind = s.mitigated_kind || s.nearest_poi?.mitigated_kind;
   if (kind === "never_live")
-    return ` <span class="bias-warn">⚠️ confirm hotanach mitigated — kadhich live navhta</span>`;
+    return ` <span class="bias-warn">⚠️ mitigated at confirmation — never went live</span>`;
   if (kind === "zone_broken")
-    return ` <span class="bias-warn">⚠️ zone tutla — setup mitigated</span>`;
+    return ` <span class="bias-warn">⚠️ zone broken — setup mitigated</span>`;
   return ` <span class="bias-warn">⚠️ setup mitigated</span>`;
 }
 /* BOS FORMING shadow (display only): forming 15m candle beyond swing
-   level. Repaint hou shakto — confirm nahi, BEST/paper nahi. */
+   level. It can repaint — not confirmed, not BEST/paper. */
 function bosBadge(s) {
   const b = s && s.bos_forming;
   if (!b || !b.forming) return "";
-  return ` <span class="bias-warn">👀 BOS FORMING ${b.direction} — confirm nahi (shadow)</span>`;
+  return ` <span class="bias-warn">👀 BOS FORMING ${b.direction} — not confirmed (shadow)</span>`;
 }
 function renderBosForming(d) {
   const el = document.getElementById("bos-forming");
@@ -309,12 +309,12 @@ function renderBosForming(d) {
   const cards = shown.map(r => `<div class="ew-card"><b>${r.symbol}/USDT</b> `
     + `<b class="dir-${r.bos_forming.direction === "BUY" ? "buy" : "sell"}">${r.bos_forming.direction}</b>`
     + ` level ${px(r.bos_forming.level)} · forming close ${px(r.bos_forming.forming_close)}`
-    + ` · antar ${Number(r.bos_forming.distance_pct ?? 0).toFixed(3)}%`
-    + `<br><span class="why">Zone live asu shakto — CoinDCX var bagh, pending limit cha vichar kar. Confirm closed candle varach; he BEST/paper signal nahi.</span></div>`).join("")
-    + (rows.length > shown.length ? `<div class="ew-card">+${rows.length - shown.length} ajun BOS forming (lamb antar).</div>` : "");
-  setHtmlIfChanged(el, `<div class="ew"><h3>👀 BOS FORMING — confirm nahi (shadow)</h3>`
-    + `<div class="sub">Forming 15m candle swing level paar kartoy. Repaint hou shakto. Jawalche top 5 fakt. Forward log: ${log.forming_seen ?? 0} seen · ${log.converted ?? 0} confirmed.</div>`
-    + `${rows.length ? cards : `<div class="ew-card">Ata ekhi BOS forming nahi.</div>`}</div>`);
+    + ` · distance ${Number(r.bos_forming.distance_pct ?? 0).toFixed(3)}%`
+    + `<br><span class="why">Zone may be live — check on CoinDCX, consider a pending limit. Confirmation only on candle close; this is not a BEST/paper signal.</span></div>`).join("")
+    + (rows.length > shown.length ? `<div class="ew-card">+${rows.length - shown.length} more BOS forming (farther away).</div>` : "");
+  setHtmlIfChanged(el, `<div class="ew"><h3>👀 BOS FORMING — not confirmed (shadow)</h3>`
+    + `<div class="sub">Forming 15m candle is crossing the swing level. It can repaint. Nearest top 5 only. Forward log: ${log.forming_seen ?? 0} seen · ${log.converted ?? 0} confirmed.</div>`
+    + `${rows.length ? cards : `<div class="ew-card">No BOS forming right now.</div>`}</div>`);
 }
 function renderFlat(s) {
   const bias = s.htf_bias_1h || "—";
@@ -417,14 +417,14 @@ function renderSetup(s) {
     <div class="px">${px(s.price)}</div>
     ${livePxLine(s)}
     ${deltaLine(s)}
-    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.symbol === "SKYAI" || s.observation_only ? ` <span class="bias-warn">⚠️ HIGH RISK · unvalidated · observation only</span>` : ""}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}${s.watch_candidate?.tp1_passed ? ` <span class="bias-warn">⚠️ TP1 aadhi gela — chase nako</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}${mitigatedBadge(s)}${bosBadge(s)}</div>
-    ${s.watch_candidate?.tp1_passed ? `<div class="why">TP1 aadhi gela — setup missed, entry/SL/TP actionable display madhun kadhle. Chase nako, navin setup chi vaat bagh.</div>` : `<table>
+    <div class="simple-meta">${qualityBadge(s.watch_candidate)}${s.symbol === "SKYAI" || s.observation_only ? ` <span class="bias-warn">⚠️ HIGH RISK · unvalidated · observation only</span>` : ""}${s.watch_candidate?.bias_warning ? ` <span class="bias-warn">⚠️ against 1H bias</span>` : ""}${s.watch_candidate?.tp1_passed ? ` <span class="bias-warn">⚠️ TP1 already passed — do not chase</span>` : ""}${s.watch_candidate?.tp_warning ? ` <span class="bias-warn">⚠️ TP not reachable</span>` : ""}${s.watch_candidate?.zone_near ? ` <span class="zone-near-tag">📍 near zone — time for a pending limit</span>` : ""}${mitigatedBadge(s)}${bosBadge(s)}</div>
+    ${s.watch_candidate?.tp1_passed ? `<div class="why">TP1 already passed — setup missed, entry/SL/TP removed from the actionable display. Do not chase; wait for a new setup.</div>` : `<table>
       ${entry != null ? `<tr><td>Entry</td><td>${px(entry)}</td><td colspan="2">zone ${s.entry_zone ? s.entry_zone.map(px).join("–") : (s.zone ? px(s.zone.bottom) + "–" + px(s.zone.top) : "—")}</td></tr>` : ""}
       ${stop != null ? `<tr class="sl"><td>SL</td><td>${px(stop)}</td><td colspan="2"></td></tr>` : ""}
       ${tpRows}
     </table>`}
     ${distanceExpiryLine(entryDistancePct(s, entry), s.expires_at || s.setup_expires_ts)}
-    ${freshSignal ? `<div class="why">CoinDCX var cross-verify kar — scanner order lavat nahi.</div>` : ""}
+    ${freshSignal ? `<div class="why">Cross-verify on CoinDCX — the scanner does not place orders.</div>` : ""}
     <div class="more">
       <div class="chips">
         ${chip("1H", bias, bias === "BULLISH" || bias === "BEARISH")}
@@ -443,7 +443,7 @@ function renderSetup(s) {
 function renderTicket(s) {
   const dir = s.action === "BUY" ? "buy" : "sell";
   const warn = s.tradeable ? "" :
-    `<div class="warn">⚠️ Not tradeable — karan Details madhe.</div>`;
+    `<div class="warn">⚠️ Not tradeable — reason in Details.</div>`;
   const warnDetail = s.tradeable ? "" :
     `Fee is ${(s.cost_in_r * 100).toFixed(0)}% of the stop distance — above the ${s.max_cost_pct ?? '?'}% limit. Flagged not tradeable. `;
 
@@ -549,10 +549,10 @@ function renderEarlyWatch(d) {
       <b>${w.symbol}/USDT${w.symbol === "XAU" ? " · GOLD" : ""}</b>
       ${w.symbol === "SKYAI" || w.observation_only ? `<span class="bias-warn">⚠️ HIGH RISK · unvalidated · observation only</span>` : ""}
       ${w.paper_actionable ? "· PAPER signal" : w.observation_only ? "· observation only" : "· confirmation pending"}
-      ${w.bias_warning ? `<span class="bias-warn">⚠️ 1H bias viruddha</span>` : ""}
-      ${w.tp1_passed ? `<span class="bias-warn">⚠️ TP1 aadhi gela — chase nako</span>` : ""}
-      ${w.tp_warning ? `<span class="bias-warn">⚠️ TP reachable nahi</span>` : ""}
-      ${w.zone_near ? `<span class="zone-near-tag">📍 zone jawal — pending limit chi vel</span>` : ""}
+      ${w.bias_warning ? `<span class="bias-warn">⚠️ against 1H bias</span>` : ""}
+      ${w.tp1_passed ? `<span class="bias-warn">⚠️ TP1 already passed — do not chase</span>` : ""}
+      ${w.tp_warning ? `<span class="bias-warn">⚠️ TP not reachable</span>` : ""}
+      ${w.zone_near ? `<span class="zone-near-tag">📍 near zone — time for a pending limit</span>` : ""}
       <br>Entry ${px(w.entry)} (zone ${w.entry_zone ? w.entry_zone.map(px).join("–") : "—"})
       · SL ${px(w.sl)} · TP1 ${tp(w.tp1)} · TP2 ${tp(w.tp2)} · TP3 ${tp(w.tp3)}
       <br>${deltaLine(w).replace(/<\/?div[^>]*>/g, "")}
@@ -561,9 +561,9 @@ function renderEarlyWatch(d) {
       <br>${deltaDetails(w)}
       <br><span class="why">${(w.reasons || []).join(" · ")}${(w.missing || []).length ? " · missing: " + w.missing.join(", ") : ""}</span></div>
     </div>`).join("");
-  setHtmlIfChanged(el, `<div class="ew"><h3>👀 EARLY WATCH — pending limit sathi</h3>
-    <div class="sub">Setup confirm hotach dakhavto. CoinDCX var cross-verify kar, order scanner lavat nahi.</div>
-    ${list.length ? cards : `<div class="ew-card">Ata ekhi confirmed WATCH setup nahi.</div>`}
+  setHtmlIfChanged(el, `<div class="ew"><h3>👀 EARLY WATCH — for pending limit</h3>
+    <div class="sub">Shown as soon as the setup confirms. Cross-verify on CoinDCX; the scanner does not place orders.</div>
+    ${list.length ? cards : `<div class="ew-card">No confirmed WATCH setup right now.</div>`}
     </div>`);
 }
 
@@ -634,7 +634,7 @@ async function loadSignals() {
         const head = allFresh ? "🟢 Live"
           : (d.unavailable_count > 0 ? "🔴 Data unavailable" : "🟠 Stale");
         const counts = ` · ${freshCount}/${results.length} fresh${d.stale_count ? ` · ${d.stale_count} stale` : ""}${d.expired_count ? ` · ${d.expired_count} expired` : ""}${d.unavailable_count ? ` · ${d.unavailable_count} unavailable` : ""}`;
-        setStatus(`${head} · ${nNow} paper signals ata · ${nOther} expiring/lamb/weak · ${setupCount} 15M setups${counts}${profileNote} · data as of ${fmtIST(d.data_asof_oldest || d.served_at)}`,
+        setStatus(`${head} · ${nNow} paper signals now · ${nOther} expiring/far/weak · ${setupCount} 15M setups${counts}${profileNote} · data as of ${fmtIST(d.data_asof_oldest || d.served_at)}`,
           allFresh ? "#2ea043" : (d.unavailable_count > 0 ? "#da3633" : "#d29922"));
         if (!allFresh && !(d.unavailable_count === results.length)) {
           setTimeout(loadSignals, 7000);  // fast repoll while stale
@@ -769,7 +769,7 @@ function injectDetailsToggle() {
   const apply = (show) => {
     document.body.classList.toggle("show-details", show);
     btn.setAttribute("aria-pressed", show ? "true" : "false");
-    btn.textContent = show ? "Details lapav" : "Details dakhav";
+    btn.textContent = show ? "Hide details" : "Show details";
   };
   let show = false;
   try { show = localStorage.getItem("smc-show-details") === "1"; } catch (e) {}

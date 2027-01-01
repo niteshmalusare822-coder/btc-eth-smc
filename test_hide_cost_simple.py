@@ -5,7 +5,7 @@ JS = (ROOT / "script.js").read_text()
 HTML = (ROOT / "index.html").read_text()
 
 def test_cache_bust_v35():
-    assert "script.js?v=36" in HTML
+    assert "script.js?v=37" in HTML
 
 def test_no_cost_badge_anywhere_frontend():
     assert "cost jast" not in JS
@@ -28,6 +28,6 @@ def test_backend_cost_cap_removed():
     ls = (ROOT / "services" / "live_signal.py").read_text()
     assert "cost jast" not in ls and "cost kami" not in ls
     # Other BEST caps remain
-    for cap in ("TP1 reachable nahi", "TP1 aadhi gela", "HIGH RISK observation only",
-                "expiry 30 min peksha kami"):
+    for cap in ("TP1 not reachable", "TP1 already passed", "HIGH RISK observation only",
+                "expiry under 30 min"):
         assert cap in ls, cap

@@ -264,9 +264,9 @@ def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
     score = 0
     notes = []
     if aligned:
-        score += 2; notes.append("bias sobat")
+        score += 2; notes.append("with bias")
     elif against:
-        score -= 2; notes.append("bias viruddha")
+        score -= 2; notes.append("against bias")
     cs = context_score or 0
     if cs >= 3:
         score += 2; notes.append("score 3+")
@@ -281,9 +281,9 @@ def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
     # computed for Details diagnostics and the MAX_COST tradeable gate.
     if distance_pct is not None:
         if distance_pct <= 0.5:
-            score += 1; notes.append("zone jawal")
+            score += 1; notes.append("near zone")
         elif distance_pct > 1.0:
-            score -= 1; notes.append("entry lamb")
+            score -= 1; notes.append("entry far")
     if "structure confirmation" not in missing:
         score += 1; notes.append("structure aahe")
     if "retest" not in missing:
@@ -299,13 +299,13 @@ def _entry_quality(direction, bias, context_score, poi_tier, cost_in_r,
     if symbol in OBSERVATION_ONLY_SYMBOLS:
         cap_reasons.append("HIGH RISK observation only")
     if tp1_passed:
-        cap_reasons.append("TP1 aadhi gela — chase nako")
+        cap_reasons.append("TP1 already passed — do not chase")
     if not tp1_reachable:
-        cap_reasons.append("TP1 reachable nahi")
+        cap_reasons.append("TP1 not reachable")
     if "retest" in missing and any("WEAK_5M" in str(m) for m in missing):
-        cap_reasons.append("retest + 5M confirmation donhi missing")
+        cap_reasons.append("retest + 5M confirmation both missing")
     if minutes_to_expiry is not None and minutes_to_expiry < 30:
-        cap_reasons.append("expiry 30 min peksha kami")
+        cap_reasons.append("expiry under 30 min")
     if cap_reasons and label == "BEST":
         label = "WATCH"
     return {"quality_score": score, "quality_label": label,
@@ -383,7 +383,7 @@ def _watch_candidate(symbol, setup, bias, blocker, price, df5, df15, ctx, ts, pa
         "high_risk": symbol in OBSERVATION_ONLY_SYMBOLS,
         "unvalidated": symbol in OBSERVATION_ONLY_SYMBOLS,
         "paper_actionable": False,
-        "note": "pending limit sathi — CoinDCX var cross-verify kar, order scanner lavat nahi",
+        "note": "for pending limit — cross-verify on CoinDCX, the scanner does not place orders",
     }
 
 def _blocked_setup_payload(base: dict, setups, ts, bias, blocker: str, watch_ctx=None) -> dict:

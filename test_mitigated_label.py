@@ -29,7 +29,7 @@ def test_setup_fields_carry_kind():
     assert _setup_fields(s, 1.5, 0.9)["mitigated_kind"] == "never_live"
 
 def test_frontend_badge_and_cache_bust():
-    assert "confirm hotanach mitigated — kadhich live navhta" in JS
-    assert "zone tutla — setup mitigated" in JS
+    assert "mitigated at confirmation — never went live" in JS
+    assert "zone broken — setup mitigated" in JS
     assert "mitigatedBadge(s)" in JS
-    assert "script.js?v=36" in HTML
+    assert "script.js?v=37" in HTML
