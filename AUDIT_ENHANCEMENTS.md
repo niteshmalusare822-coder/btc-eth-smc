@@ -1,7 +1,7 @@
 # 📅 Daily SMC MTF Audit Report
 
-**Date (T-1, IST):** 2026-12-30 — trades that exited yesterday IST  
-**Generated:** 2026-12-31 18:10 IST via collect.py (GitHub Action)  
+**Date (T-1, IST):** 2026-12-31 — trades that exited yesterday IST  
+**Generated:** 2027-01-01 13:46 IST via collect.py (GitHub Action)  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **Symbols audited:** 19 of 19  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
@@ -22,24 +22,24 @@
 
 ## Full-Window Out-of-Sample Pooled Edge (not T-1)
 - **Total Symbols Usable:** 17
-- **Pooled Edge (INR/trade, full OOS window):** 42.4
+- **Pooled Edge (INR/trade, full OOS window):** 42.2
 - **Standard Error:** 4.0
-- **Sigma (Z-Score):** 10.64
+- **Sigma (Z-Score):** 10.53
 - **Significant at 95%:** True
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
 
-## T-1 Day Results (2026-12-30 IST only, core symbols — SKYAI/XAU excluded)
-- **Total Trades Pooled (T-1):** 11
-- **Pooled Net PnL (INR, T-1):** -57.0
-- **Pooled Profit Factor (T-1):** 0.74
-- **Long (T-1):** {'trades': 10, 'win_rate_pct': 70.0, 'per_trade_inr': -0.7, 'net_inr': -7.0}
-- **Short (T-1):** {'trades': 1, 'win_rate_pct': 0.0, 'per_trade_inr': -50.0, 'net_inr': -50.0}
+## T-1 Day Results (2026-12-31 IST only, core symbols — SKYAI/XAU excluded)
+- **Total Trades Pooled (T-1):** 5
+- **Pooled Net PnL (INR, T-1):** -169.0
+- **Pooled Profit Factor (T-1):** 0.15
+- **Long (T-1):** {'trades': 5, 'win_rate_pct': 20.0, 'per_trade_inr': -33.8, 'net_inr': -169.0}
+- **Short (T-1):** {'trades': 0}
 
 ## Observation-Only Symbols (T-1, not pooled — unvalidated)
 - **Symbols:** SKYAI, XAU
-- **Trades (T-1):** 0
-- **Net PnL (INR, T-1):** 0
+- **Trades (T-1):** 1
+- **Net PnL (INR, T-1):** 70.0
 - **Profit Factor (T-1):** None
 - SKYAI (HIGH RISK) and XAU (gold) are observation-only; their results never enter the pooled headline or verdict.
 
@@ -52,14 +52,11 @@ A relative edge is not enough for production. The strategy is **not considered p
 ## Per-Symbol Performance Table (T-1 trades only)
 | Symbol | Trades (T-1) | Win% (T-1) | PF (T-1) | Expectancy (INR, T-1) | Random Mean (full OOS) | Edge (full OOS) | Net PnL (INR, T-1) | WF Folds (full OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| BTC | 1 | 0.0% | 0.0 | -72.0 | -64.3 | +34.2 | -72.0 | 4/4 |
-| ETH | 1 | 0.0% | 0.0 | -50.0 | -53.3 | +52.5 | -50.0 | 4/4 |
-| XRP | 1 | 0.0% | 0.0 | -50.0 | -66.4 | +33.6 | -50.0 | 4/4 |
-| DOGE | 2 | 50.0% | 0.6 | -10.0 | -76.6 | +47.9 | -20.0 | 4/4 |
-| ADA | 1 | 100.0% | n/a | 33.0 | -36.1 | +50.9 | 33.0 | 4/4 |
-| HBAR | 2 | 100.0% | n/a | 18.5 | -56.7 | +57.6 | 37.0 | 4/4 |
-| LTC | 1 | 100.0% | n/a | 13.0 | -70.0 | +40.7 | 13.0 | 4/4 |
-| 1000PEPE | 2 | 100.0% | n/a | 26.0 | -61.1 | +53.0 | 52.0 | 4/4 |
+| SOL | 1 | 0.0% | 0.0 | -50.0 | -60.3 | +58.5 | -50.0 | 4/4 |
+| ADA | 1 | 0.0% | 0.0 | -50.0 | -40.1 | +49.0 | -50.0 | 4/4 |
+| LTC | 2 | 50.0% | 0.62 | -9.5 | -70.1 | +39.1 | -19.0 | 4/4 |
+| BCH | 1 | 0.0% | 0.0 | -50.0 | -84.4 | +48.0 | -50.0 | 4/4 |
+| SKYAI | 1 | 100.0% | n/a | 70.0 | -83.3 | +63.3 | 70.0 | 4/4 |
 
 ---
 *Note: This report is dynamically updated by the automated daily GitHub Action using `collect.py`.*
