@@ -1,7 +1,7 @@
 # 📅 Daily SMC MTF Audit Report
 
 **Date (T-1, IST):** 2026-12-31 — trades that exited yesterday IST  
-**Generated:** 2027-01-01 18:55 IST via collect.py (GitHub Action)  
+**Generated:** 2027-01-01 23:15 IST via collect.py (GitHub Action)  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **Symbols audited:** 19 of 19  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
@@ -24,7 +24,7 @@
 - **Total Symbols Usable:** 17
 - **Pooled Edge (INR/trade, full OOS window):** 42.0
 - **Standard Error:** 4.0
-- **Sigma (Z-Score):** 10.44
+- **Sigma (Z-Score):** 10.58
 - **Significant at 95%:** True
 - **Measured Arm:** SMC_MTF
 - **Matched Null:** MATCHED_RANDOM_vs_SMC_MTF
