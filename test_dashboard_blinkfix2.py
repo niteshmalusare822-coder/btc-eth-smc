@@ -15,7 +15,7 @@ HTML = (ROOT / "index.html").read_text()
 
 
 def test_cache_bust_v22():
-    assert "script.js?v=35" in HTML
+    assert "script.js?v=36" in HTML
 
 
 def test_atomic_replace_on_structure_change():

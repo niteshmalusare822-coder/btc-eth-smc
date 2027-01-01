@@ -16,6 +16,14 @@ import time
 TIMEFRAMES = ("5m", "15m", "1h")
 _TF_SEC = {"5m": 300, "15m": 900, "1h": 3600}
 
+# Noise guard (1 Jan 2027 audit: ~26 warnings/hour from recounting the
+# same level every candle + 1-tick pokes). Shadow display only; these
+# thresholds never touch BEST/paper/gates/entry/SL/TP.
+MIN_BODY_PCT = 0.04       # forming body at least 0.04% of level
+MIN_BEYOND_PCT = 0.02     # close at least 0.02% beyond the level
+MAX_BEYOND_PCT = 1.5      # farther = stale level / chase, not a warning
+CONVERSION_WINDOW_SEC = 3 * 3600  # setup validity; older rows never convert
+
 
 def _f(x):
     try:
@@ -98,32 +106,55 @@ class FormingCandles:
                     if any((s, tf) in self._candles for tf in TIMEFRAMES)]
 
     # -- forward log: forming -> confirmed conversion (in-memory) --
-    def log_forming(self, symbol, bos, now=None):
-        """Freeze first sight of a BOS-forming event; dedupe by bucket."""
+    def register_forming(self, symbol, bos, now=None):
+        """Register a BOS-forming sighting; retire the level after it.
+
+        Returns "new" (first sight, show), "active" (same forming
+        candle still running, keep showing) or "retired" (same level
+        in a later candle — already warned once, do not show/count
+        again until a new swing level appears). Dedupe key excludes
+        candle time so one level can never recount every 15 minutes.
+        """
         if not bos or not bos.get("forming"):
-            return False
-        key = (symbol, bos.get("direction"), bos.get("level"),
-               bos.get("candle_open_time"))
+            return "retired"
+        now = int(now if now is not None else time.time())
+        candle = bos.get("candle_open_time")
+        if candle is None:
+            candle = (now // 900) * 900
+        key = (symbol, bos.get("direction"), bos.get("level"))
         with self._lock:
-            if key in self._log:
-                return False
+            row = self._log.get(key)
+            if row is not None:
+                return "active" if row.get("candle_open_time") == candle \
+                    else "retired"
             self._log[key] = {
                 "symbol": symbol, "direction": bos.get("direction"),
-                "level": bos.get("level"),
-                "first_seen_at": int(now if now is not None else time.time()),
+                "level": bos.get("level"), "candle_open_time": candle,
+                "first_seen_at": now,
                 "converted": False, "converted_at": None}
-            return True
+            return "new"
+
+    def log_forming(self, symbol, bos, now=None):
+        """True only on first sight of a level (compat wrapper)."""
+        return self.register_forming(symbol, bos, now=now) == "new"
 
     def mark_converted(self, symbol, direction, now=None):
-        """A confirmed watch candidate in the same direction appeared."""
+        """A confirmed watch candidate in the same direction appeared.
+
+        Only warnings first seen within the conversion window (setup
+        validity, 3h) convert; stale rows stay pending forever rather
+        than inflating the conversion count in one jump.
+        """
+        now = int(now if now is not None else time.time())
         changed = 0
         with self._lock:
             for row in self._log.values():
                 if row["symbol"] == symbol and row["direction"] == direction \
-                        and not row["converted"]:
+                        and not row["converted"] \
+                        and 0 <= now - row["first_seen_at"] \
+                        <= CONVERSION_WINDOW_SEC:
                     row["converted"] = True
-                    row["converted_at"] = int(
-                        now if now is not None else time.time())
+                    row["converted_at"] = now
                     changed += 1
         return changed
 
@@ -159,15 +190,28 @@ def bos_forming(forming_15m, swing_high, swing_low):
         direction, level = "BUY", float(swing_high)
     elif swing_low is not None and c < float(swing_low) and c < o:
         direction, level = "SELL", float(swing_low)
-    if direction is None:
+    if direction is None or not level:
         return {"forming": False, "shadow_only": True,
                 "forming_close": c,
+                "candle_open_time": forming_15m.get("open_time"),
+                "source": forming_15m.get("source")}
+    # Noise guard: a 1-tick poke with a tiny body is not a warning,
+    # and price already far past a stale level is a chase, not a
+    # pending-limit opportunity. Shadow thresholds only.
+    body_pct = abs(c - o) / level * 100.0
+    beyond_pct = abs(c - level) / level * 100.0
+    if body_pct < MIN_BODY_PCT or beyond_pct < MIN_BEYOND_PCT \
+            or beyond_pct > MAX_BEYOND_PCT:
+        return {"forming": False, "shadow_only": True,
+                "forming_close": c, "distance_pct": round(beyond_pct, 4),
                 "candle_open_time": forming_15m.get("open_time"),
                 "source": forming_15m.get("source")}
     return {"forming": True, "shadow_only": True,
             "label": "BOS FORMING — confirm nahi",
             "direction": direction, "level": level,
             "forming_close": c, "forming_open": o,
+            "distance_pct": round(beyond_pct, 4),
+            "body_pct": round(body_pct, 4),
             "candle_open_time": forming_15m.get("open_time"),
             "source": forming_15m.get("source"),
             "note": "shadow observation only — BEST/paper nahi, "
