@@ -3,7 +3,7 @@
 CoinDCX candlestick websocket probe (31 Dec 2026) verified forming
 OHLCV with is_closed=false on {pair}_{5m,15m,1h}-futures channels.
 A forming 15m candle closing beyond the last confirmed swing level
-is shown as "BOS FORMING — confirm nahi" shadow only: it can repaint
+is shown as "BOS FORMING — not confirmed" shadow only: it can repaint
 before close, so it never feeds BEST/paper/gates/entry/SL/TP.
 Confirm remains closed-candle only. If the candlestick channel is
 silent, forming candles are aggregated from the trades websocket as
@@ -207,12 +207,12 @@ def bos_forming(forming_15m, swing_high, swing_low):
                 "candle_open_time": forming_15m.get("open_time"),
                 "source": forming_15m.get("source")}
     return {"forming": True, "shadow_only": True,
-            "label": "BOS FORMING — confirm nahi",
+            "label": "BOS FORMING — not confirmed",
             "direction": direction, "level": level,
             "forming_close": c, "forming_open": o,
             "distance_pct": round(beyond_pct, 4),
             "body_pct": round(body_pct, 4),
             "candle_open_time": forming_15m.get("open_time"),
             "source": forming_15m.get("source"),
-            "note": "shadow observation only — BEST/paper nahi, "
-                    "confirm closed candle varach"}
+            "note": "shadow observation only — not BEST/paper, "
+                    "confirmation only on candle close"}

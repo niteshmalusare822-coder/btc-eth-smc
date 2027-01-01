@@ -22,8 +22,8 @@ def test_frontend_and_sort():
     js = (ROOT / "script.js").read_text()
     app = (ROOT / "app.py").read_text()
     html = (ROOT / "index.html").read_text()
-    assert "script.js?v=36" in html
-    assert "quality_label" in js and "bias viruddha" in js and "zone jawal" in js
+    assert "script.js?v=37" in html
+    assert "quality_label" in js and "against 1H bias" in js and "near zone" in js
     assert "zone-near" in js and "setHtmlIfChanged(el" in js
     assert 'w.get("quality_score")' in app
 
@@ -54,7 +54,7 @@ def test_expiry_under_30m_caps_best():
 def test_tp_warning_frontend_and_ranking():
     js = (ROOT / "script.js").read_text()
     app = (ROOT / "app.py").read_text()
-    assert "TP reachable nahi" in js and "tp_warning" in js
+    assert "TP not reachable" in js and "tp_warning" in js
     assert "_label_rank" in app
 
 

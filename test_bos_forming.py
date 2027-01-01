@@ -14,7 +14,7 @@ def candle(o, c, closed=False, source="coindcx_candlestick_ws"):
 def test_bos_forming_buy_and_sell_shadow_only():
     buy = bos_forming(candle(100, 105), swing_high=104, swing_low=90)
     assert buy["forming"] and buy["direction"] == "BUY"
-    assert buy["shadow_only"] and "confirm nahi" in buy["label"]
+    assert buy["shadow_only"] and "not confirmed" in buy["label"]
     sell = bos_forming(candle(100, 95), swing_high=110, swing_low=96)
     assert sell["forming"] and sell["direction"] == "SELL"
 
@@ -101,7 +101,7 @@ def test_conversion_only_within_3h_window():
 def test_top5_display_wiring():
     js = open(os.path.join(ROOT, "script.js")).read()
     assert "slice(0, 5)" in js and "distance_pct" in js
-    assert "ajun BOS forming" in js
+    assert "more BOS forming" in js
     app = open(os.path.join(ROOT, "app.py")).read()
     assert "register_forming" in app and "retired" in app
 
@@ -113,7 +113,7 @@ def test_all_19_symbols_channels_and_display_wiring():
     assert "tp1_passed_hidden" in app and "bos_forming_log" in app
     js = open(os.path.join(ROOT, "script.js")).read()
     html = open(os.path.join(ROOT, "index.html")).read()
-    assert "BOS FORMING" in js and "confirm nahi (shadow)" in js
-    assert 'id="bos-forming"' in html and "script.js?v=36" in html
+    assert "BOS FORMING" in js and "not confirmed (shadow)" in js
+    assert 'id="bos-forming"' in html and "script.js?v=37" in html
     # TP-passed card hides actionable rows
-    assert "actionable display madhun kadhle" in js
+    assert "removed from the actionable display" in js
