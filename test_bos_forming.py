@@ -58,6 +58,54 @@ def test_forward_log_dedupe_and_conversion():
     assert summary["converted"] == 1 and summary["shadow_only"]
 
 
+def test_noise_guard_poke_tiny_body_and_far_stale_level():
+    # 1-tick poke beyond level with tiny body -> no warning
+    assert not bos_forming(candle(104.0, 104.01), 104, 90)["forming"]
+    # body too small even though close beyond level
+    assert not bos_forming(candle(104.02, 104.05), 104, 90)["forming"]
+    # price far past a stale level -> chase, not a warning
+    assert not bos_forming(candle(100, 110), 104, 90)["forming"]
+    # genuine forming break carries distance for top-5 sorting
+    ok = bos_forming(candle(100, 105), 104, 90)
+    assert ok["forming"] and ok["distance_pct"] > 0
+
+
+def test_level_retires_after_first_candle():
+    store = FormingCandles()
+    bos = bos_forming(candle(100, 105), 104, 90)
+    assert store.register_forming("BTC", bos, now=1798693300) == "new"
+    # same forming candle, later poll -> still show
+    assert store.register_forming("BTC", bos, now=1798693400) == "active"
+    # next 15m candle, same level -> retired, no recount
+    later = dict(bos, candle_open_time=bos["candle_open_time"] + 900)
+    assert store.register_forming("BTC", later, now=1798694200) == "retired"
+    assert store.log_summary()["forming_seen"] == 1
+    # a new swing level warns again
+    bos2 = bos_forming(candle(105, 108), 107, 90)
+    assert store.register_forming("BTC", bos2, now=1798694200) == "new"
+    assert store.log_summary()["forming_seen"] == 2
+
+
+def test_conversion_only_within_3h_window():
+    store = FormingCandles()
+    bos = bos_forming(candle(100, 105), 104, 90)
+    t0 = 1798693300
+    assert store.register_forming("BTC", bos, now=t0) == "new"
+    # candidate 4h later must not convert the stale warning
+    assert store.mark_converted("BTC", "BUY", now=t0 + 4 * 3600) == 0
+    assert store.log_summary()["converted"] == 0
+    # within 3h it converts
+    assert store.mark_converted("BTC", "BUY", now=t0 + 2 * 3600) == 1
+
+
+def test_top5_display_wiring():
+    js = open(os.path.join(ROOT, "script.js")).read()
+    assert "slice(0, 5)" in js and "distance_pct" in js
+    assert "ajun BOS forming" in js
+    app = open(os.path.join(ROOT, "app.py")).read()
+    assert "register_forming" in app and "retired" in app
+
+
 def test_all_19_symbols_channels_and_display_wiring():
     app = open(os.path.join(ROOT, "app.py")).read()
     assert 'f"{pair}_{tf}-futures"' in app
@@ -66,6 +114,6 @@ def test_all_19_symbols_channels_and_display_wiring():
     js = open(os.path.join(ROOT, "script.js")).read()
     html = open(os.path.join(ROOT, "index.html")).read()
     assert "BOS FORMING" in js and "confirm nahi (shadow)" in js
-    assert 'id="bos-forming"' in html and "script.js?v=35" in html
+    assert 'id="bos-forming"' in html and "script.js?v=36" in html
     # TP-passed card hides actionable rows
     assert "actionable display madhun kadhle" in js

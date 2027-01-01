@@ -302,14 +302,18 @@ function bosBadge(s) {
 function renderBosForming(d) {
   const el = document.getElementById("bos-forming");
   if (!el) return;
-  const rows = (d && d.results || []).filter(r => r.bos_forming && r.bos_forming.forming);
+  const rows = (d && d.results || []).filter(r => r.bos_forming && r.bos_forming.forming)
+    .sort((a, b) => (a.bos_forming.distance_pct ?? 99) - (b.bos_forming.distance_pct ?? 99));
+  const shown = rows.slice(0, 5);
   const log = (d && d.bos_forming_log) || {};
-  const cards = rows.map(r => `<div class="ew-card"><b>${r.symbol}/USDT</b> `
+  const cards = shown.map(r => `<div class="ew-card"><b>${r.symbol}/USDT</b> `
     + `<b class="dir-${r.bos_forming.direction === "BUY" ? "buy" : "sell"}">${r.bos_forming.direction}</b>`
     + ` level ${px(r.bos_forming.level)} · forming close ${px(r.bos_forming.forming_close)}`
-    + `<br><span class="why">Zone live asu shakto — CoinDCX var bagh, pending limit cha vichar kar. Confirm closed candle varach; he BEST/paper signal nahi.</span></div>`).join("");
+    + ` · antar ${Number(r.bos_forming.distance_pct ?? 0).toFixed(3)}%`
+    + `<br><span class="why">Zone live asu shakto — CoinDCX var bagh, pending limit cha vichar kar. Confirm closed candle varach; he BEST/paper signal nahi.</span></div>`).join("")
+    + (rows.length > shown.length ? `<div class="ew-card">+${rows.length - shown.length} ajun BOS forming (lamb antar).</div>` : "");
   setHtmlIfChanged(el, `<div class="ew"><h3>👀 BOS FORMING — confirm nahi (shadow)</h3>`
-    + `<div class="sub">Forming 15m candle swing level paar kartoy. Repaint hou shakto. Forward log: ${log.forming_seen ?? 0} seen · ${log.converted ?? 0} confirmed.</div>`
+    + `<div class="sub">Forming 15m candle swing level paar kartoy. Repaint hou shakto. Jawalche top 5 fakt. Forward log: ${log.forming_seen ?? 0} seen · ${log.converted ?? 0} confirmed.</div>`
     + `${rows.length ? cards : `<div class="ew-card">Ata ekhi BOS forming nahi.</div>`}</div>`);
 }
 function renderFlat(s) {

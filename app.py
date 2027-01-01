@@ -626,9 +626,14 @@ def _with_live_price(res, symbol):
         bos = bos_forming(forming.get("15m"), levels.get("swing_high"),
                           levels.get("swing_low"))
         res["forming_candles"] = forming
+        if bos.get("forming") and \
+                FORMING.register_forming(symbol, bos) == "retired":
+            # Same level already warned in an earlier candle: retire
+            # it so the bell rings once per level, not every 15 min.
+            bos = {"forming": False, "shadow_only": True,
+                   "retired_level": bos.get("level"),
+                   "direction": bos.get("direction")}
         res["bos_forming"] = bos
-        if bos.get("forming"):
-            FORMING.log_forming(symbol, bos)
         wc2 = res.get("watch_candidate")
         if isinstance(wc2, dict) and wc2.get("direction"):
             FORMING.mark_converted(symbol, wc2["direction"])
