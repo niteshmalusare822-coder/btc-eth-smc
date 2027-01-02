@@ -1,7 +1,7 @@
 # 📅 Daily SMC MTF Audit Report
 
 **Date (T-1, IST):** 2027-01-01 — trades that exited yesterday IST  
-**Generated:** 2027-01-02 11:02 IST via collect.py (GitHub Action)  
+**Generated:** 2027-01-02 14:09 IST via collect.py (GitHub Action)  
 **Strategy profile:** `paper_measurable` — PAPER PROFILE — not live, edge unproven  
 **Symbols audited:** 19 of 19  
 **Data source:** coindcx (research loader label; venue per load is not independently verified)  
@@ -22,7 +22,7 @@
 
 ## Full-Window Out-of-Sample Pooled Edge (not T-1)
 - **Total Symbols Usable:** 17
-- **Pooled Edge (INR/trade, full OOS window):** 42.2
+- **Pooled Edge (INR/trade, full OOS window):** 42.3
 - **Standard Error:** 4.0
 - **Sigma (Z-Score):** 10.6
 - **Significant at 95%:** True
@@ -52,7 +52,7 @@ A relative edge is not enough for production. The strategy is **not considered p
 ## Per-Symbol Performance Table (T-1 trades only)
 | Symbol | Trades (T-1) | Win% (T-1) | PF (T-1) | Expectancy (INR, T-1) | Random Mean (full OOS) | Edge (full OOS) | Net PnL (INR, T-1) | WF Folds (full OOS) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| XRP | 1 | 100.0% | n/a | 19.0 | -67.3 | +38.8 | 19.0 | 4/4 |
+| XRP | 1 | 100.0% | n/a | 19.0 | -64.6 | +39.1 | 19.0 | 4/4 |
 | DEXE | 2 | 100.0% | n/a | 18.0 | -60.3 | +39.6 | 36.0 | 4/4 |
 | HBAR | 2 | 0.0% | 0.0 | -50.0 | -58.6 | +43.9 | -100.0 | 4/4 |
 | SKYAI | 1 | 0.0% | 0.0 | -50.0 | -83.3 | +63.3 | -50.0 | 4/4 |
