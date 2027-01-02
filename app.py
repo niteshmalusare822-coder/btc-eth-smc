@@ -49,7 +49,8 @@ import risk as R
 # services.signal_service (that file is the historical data collector CLI).
 from services.live_signal import build_signal, tp1_already_passed
 from services.live_delta import DELTA, delta_alignment
-from services.live_candles import FORMING, TIMEFRAMES as FORMING_TFS, bos_forming
+from services.live_candles import (FORMING, TIMEFRAMES as FORMING_TFS,
+                                  bos_forming, market_shock)
 from services.paper_risk import PaperRiskManager
 from services.report_service import (
     build_report,
@@ -775,6 +776,24 @@ def signal_one(symbol):
                         "paper_actionable": False, "error": str(e)}), 500
 
 
+def _market_shock_payload():
+    """MARKET SHOCK banner data (shadow/display only).
+
+    Computed from live CoinDCX data already in this process:
+    trailing 1m bars from the trades websocket, falling back to
+    forming candlestick-websocket candles. Never feeds signals.
+    """
+    try:
+        with LIVE_WS_LOCK:
+            bars = {s: [dict(b) for b in LIVE_1M_BARS.get(s, [])]
+                    for s in ("BTC", "ETH")}
+        forming = {s: FORMING.snapshot(s) for s in ("BTC", "ETH")}
+        return market_shock(forming, bars)
+    except Exception:
+        return {"active": False, "available": False,
+                "shadow_only": True}
+
+
 @app.route("/api/signals")
 def signals():
     start_live_ws_once()
@@ -829,6 +848,7 @@ def signals():
                     "bos_forming": [r["symbol"] for r in out
                                     if (r.get("bos_forming") or {}).get("forming")],
                     "bos_forming_log": FORMING.log_summary(),
+                    "market_shock": _market_shock_payload(),
                     "fresh_count": counts["FRESH_SIGNAL"] + counts["FRESH_NO_TRADE"],
                     "stale_count": counts["STALE"],
                     "expired_count": counts["EXPIRED"],

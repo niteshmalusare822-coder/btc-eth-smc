@@ -171,6 +171,71 @@ class FormingCandles:
 
 FORMING = FormingCandles()
 
+# MARKET SHOCK warning (2 Jan 2027, owner-approved shadow/display
+# only): a fast BTC/ETH move usually means news/volatility the
+# scanner cannot see. The banner warns once the move has started;
+# it cannot warn before the news. Thresholds are display choices,
+# not validated gates — they never cap BEST/paper/entry/SL/TP.
+SHOCK_SYMBOLS = ("BTC", "ETH")
+SHOCK_15M_PCT = 1.0   # |move| >= 1.0% over ~15 min
+SHOCK_5M_PCT = 0.6    # |move| >= 0.6% over ~5 min
+
+
+def _move_pct(start, end):
+    start, end = _f(start), _f(end)
+    if start is None or end is None or start <= 0 or end <= 0:
+        return None
+    return (end - start) / start * 100.0
+
+
+def market_shock(forming_by_symbol=None, minute_bars_by_symbol=None,
+                 now=None):
+    """Shadow market-shock check from existing CoinDCX live data.
+
+    Preferred source: trailing 1m bars aggregated from the trades
+    websocket (true trailing ~15m/~5m move). Fallback: body of the
+    current forming 15m/5m candlestick-websocket candle. Display
+    only — the result never feeds BEST/paper/gates/entry/SL/TP.
+    """
+    forming_by_symbol = forming_by_symbol or {}
+    minute_bars_by_symbol = minute_bars_by_symbol or {}
+    now = int(now if now is not None else time.time())
+    candidates = []
+    for symbol in SHOCK_SYMBOLS:
+        bars = minute_bars_by_symbol.get(symbol) or []
+        forming = forming_by_symbol.get(symbol) or {}
+        for window, threshold in ((15, SHOCK_15M_PCT),
+                                  (5, SHOCK_5M_PCT)):
+            pct = source = None
+            if len(bars) >= window:
+                pct = _move_pct(bars[-window].get("open"),
+                                bars[-1].get("close"))
+                source = "coindcx_ws_trades_1m"
+            if pct is None:
+                candle = forming.get(f"{window}m") or {}
+                pct = _move_pct(candle.get("open"), candle.get("close"))
+                source = candle.get("source") or "coindcx_candlestick_ws"
+            if pct is None:
+                continue
+            candidates.append({
+                "symbol": symbol, "pct": round(pct, 3),
+                "window_min": window, "threshold_pct": threshold,
+                "direction": "DOWN" if pct < 0 else "UP",
+                "source": source,
+                "strength": abs(pct) / threshold})
+    base = {"active": False, "shadow_only": True, "asof": now,
+            "thresholds": {"15m_pct": SHOCK_15M_PCT,
+                           "5m_pct": SHOCK_5M_PCT},
+            "note": "display warning only — not a signal, "
+                    "does not change BEST/paper/entry/SL/TP"}
+    if not candidates:
+        return {**base, "available": False}
+    best = max(candidates, key=lambda c: c["strength"])
+    strength = best.pop("strength")
+    if strength < 1.0:
+        return {**base, "available": True, "observed": best}
+    return {**base, "available": True, "active": True, **best}
+
 
 def bos_forming(forming_15m, swing_high, swing_low):
     """Shadow BOS check on the forming 15m candle (display only).

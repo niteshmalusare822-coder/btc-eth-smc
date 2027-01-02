@@ -13,7 +13,7 @@ HTML = (ROOT / "index.html").read_text()
 
 
 def test_cache_bust_bumped():
-    assert "script.js?v=37" in HTML
+    assert "script.js?v=38" in HTML
 
 
 def test_cards_morph_in_place_and_skip_identical():

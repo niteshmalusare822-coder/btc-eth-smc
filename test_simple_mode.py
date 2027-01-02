@@ -7,7 +7,7 @@ HTML = (ROOT / "index.html").read_text()
 
 
 def test_cache_bust_v29():
-    assert "script.js?v=37" in HTML
+    assert "script.js?v=38" in HTML
 
 
 def test_details_hidden_by_default_and_toggle():

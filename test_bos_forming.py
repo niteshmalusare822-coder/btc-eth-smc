@@ -114,6 +114,6 @@ def test_all_19_symbols_channels_and_display_wiring():
     js = open(os.path.join(ROOT, "script.js")).read()
     html = open(os.path.join(ROOT, "index.html")).read()
     assert "BOS FORMING" in js and "not confirmed (shadow)" in js
-    assert 'id="bos-forming"' in html and "script.js?v=37" in html
+    assert 'id="bos-forming"' in html and "script.js?v=38" in html
     # TP-passed card hides actionable rows
     assert "removed from the actionable display" in js

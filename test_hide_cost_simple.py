@@ -5,7 +5,7 @@ JS = (ROOT / "script.js").read_text()
 HTML = (ROOT / "index.html").read_text()
 
 def test_cache_bust_v35():
-    assert "script.js?v=37" in HTML
+    assert "script.js?v=38" in HTML
 
 def test_no_cost_badge_anywhere_frontend():
     assert "cost jast" not in JS
