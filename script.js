@@ -75,6 +75,11 @@ const CSS = `
 .mtf-meta{display:flex;gap:14px;flex-wrap:wrap;color:#8b949e;font-size:11px;margin-top:8px}
 .fine{color:#484f58;font-size:11px;margin-top:10px}
 #early-watch{max-width:900px;margin:12px auto 0;color:#ddd}
+#market-shock{max-width:900px;margin:12px auto 0}
+.shock-banner{border:2px solid #d29922;border-radius:10px;padding:12px;
+  background:rgba(210,153,34,.16);color:#f0c75e;text-align:center}
+.shock-banner b{font-size:15px;letter-spacing:.04em}
+.shock-banner .sub{color:#e8d9a8;font-size:12px;margin-top:4px}
 .ew{border:1px solid #5c6bc0;border-radius:10px;padding:12px;background:rgba(92,107,192,.08)}
 .ew h3{margin:0 0 4px;font-size:14px;letter-spacing:.04em}
 .ew .sub{color:#8b949e;font-size:11px;margin-bottom:8px}
@@ -298,6 +303,19 @@ function bosBadge(s) {
   const b = s && s.bos_forming;
   if (!b || !b.forming) return "";
   return ` <span class="bias-warn">👀 BOS FORMING ${b.direction} — not confirmed (shadow)</span>`;
+}
+/* MARKET SHOCK warning (display only): fast BTC/ETH move from live
+   CoinDCX data. Hidden when calm; never changes signals/BEST. */
+function renderMarketShock(d) {
+  const el = document.getElementById("market-shock");
+  if (!el) return;
+  const s = d && d.market_shock;
+  if (!s || !s.active) { setHtmlIfChanged(el, ""); return; }
+  const pct = Number(s.pct || 0);
+  const sign = pct > 0 ? "+" : "";
+  setHtmlIfChanged(el, `<div class="shock-banner"><b>⚠️ MARKET SHOCK — high volatility</b>`
+    + `<div class="sub">${s.symbol} ${sign}${pct.toFixed(2)}% in ${s.window_min} min`
+    + ` · trade carefully, do not chase</div></div>`);
 }
 function renderBosForming(d) {
   const el = document.getElementById("bos-forming");
@@ -621,6 +639,7 @@ async function loadSignals() {
           el.dataset.loaded = "1";
         });
 
+        renderMarketShock(d);
         renderBosForming(d);
         renderEarlyWatch(d);
         const n = d.paper_actionable ?? d.actionable ?? 0;

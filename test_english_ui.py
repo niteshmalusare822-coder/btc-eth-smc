@@ -36,4 +36,4 @@ def test_english_warnings_present():
                  "Cross-verify on CoinDCX — the scanner does not place orders.",
                  "No confirmed WATCH setup right now."):
         assert text in js, text
-    assert "script.js?v=37" in _read("index.html")
+    assert "script.js?v=38" in _read("index.html")

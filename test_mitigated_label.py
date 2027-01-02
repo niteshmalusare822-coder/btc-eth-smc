@@ -32,4 +32,4 @@ def test_frontend_badge_and_cache_bust():
     assert "mitigated at confirmation — never went live" in JS
     assert "zone broken — setup mitigated" in JS
     assert "mitigatedBadge(s)" in JS
-    assert "script.js?v=37" in HTML
+    assert "script.js?v=38" in HTML

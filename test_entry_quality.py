@@ -22,7 +22,7 @@ def test_frontend_and_sort():
     js = (ROOT / "script.js").read_text()
     app = (ROOT / "app.py").read_text()
     html = (ROOT / "index.html").read_text()
-    assert "script.js?v=37" in html
+    assert "script.js?v=38" in html
     assert "quality_label" in js and "against 1H bias" in js and "near zone" in js
     assert "zone-near" in js and "setHtmlIfChanged(el" in js
     assert 'w.get("quality_score")' in app
